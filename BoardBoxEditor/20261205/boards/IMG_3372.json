@@ -1,0 +1,197 @@
+{
+  "predictions": [
+    {
+      "x": 531.25,
+      "y": 163.28125,
+      "width": 139.84375,
+      "height": 182.5,
+      "confidence": 0.9408984184265137,
+      "class": "pin",
+      "crop_stem": "img3372_pin01"
+    },
+    {
+      "x": 853.125,
+      "y": 205.15625,
+      "width": 136.328125,
+      "height": 158.984375,
+      "confidence": 0.942294716835022,
+      "class": "pin",
+      "crop_stem": "img3372_pin02"
+    },
+    {
+      "x": 350.0,
+      "y": 206.875,
+      "width": 225.46875,
+      "height": 293.125,
+      "confidence": 0.9505947232246399,
+      "class": "pin",
+      "crop_stem": "img3372_pin03"
+    },
+    {
+      "x": 685.0,
+      "y": 207.5,
+      "width": 147.34375,
+      "height": 207.96875,
+      "confidence": 0.945600688457489,
+      "class": "pin",
+      "crop_stem": "img3372_pin04"
+    },
+    {
+      "x": 124.375,
+      "y": 220.3125,
+      "width": 224.6875,
+      "height": 288.125,
+      "confidence": 0.9348725080490112,
+      "class": "pin",
+      "crop_stem": "img3372_pin05"
+    },
+    {
+      "x": 524.375,
+      "y": 317.8125,
+      "width": 141.25,
+      "height": 116.40625,
+      "confidence": 0.9293122291564941,
+      "class": "pin",
+      "crop_stem": "img3372_pin06"
+    },
+    {
+      "x": 857.5,
+      "y": 346.875,
+      "width": 135.078125,
+      "height": 115.234375,
+      "confidence": 0.9308364987373352,
+      "class": "pin",
+      "crop_stem": "img3372_pin07"
+    },
+    {
+      "x": 241.25,
+      "y": 428.4375,
+      "width": 137.65625,
+      "height": 145.703125,
+      "confidence": 0.9339146018028259,
+      "class": "pin",
+      "crop_stem": "img3372_pin08"
+    },
+    {
+      "x": 90.15625,
+      "y": 445.625,
+      "width": 163.90625,
+      "height": 162.34375,
+      "confidence": 0.9061560034751892,
+      "class": "pin",
+      "crop_stem": "img3372_pin09"
+    },
+    {
+      "x": 843.75,
+      "y": 463.125,
+      "width": 138.984375,
+      "height": 127.03125,
+      "confidence": 0.9325762391090393,
+      "class": "pin",
+      "crop_stem": "img3372_pin10"
+    },
+    {
+      "x": 675.0,
+      "y": 548.4375,
+      "width": 201.09375,
+      "height": 380.0,
+      "confidence": 0.7914988994598389,
+      "class": "pin",
+      "crop_stem": "img3372_pin11"
+    },
+    {
+      "x": 656.25,
+      "y": 554.375,
+      "width": 145.078125,
+      "height": 165.46875,
+      "confidence": 0.25312182307243347,
+      "class": "pin",
+      "crop_stem": "img3372_pin12"
+    },
+    {
+      "x": 405.62501525878906,
+      "y": 555.9375,
+      "width": 206.25003051757812,
+      "height": 376.25,
+      "confidence": 0.5596811771392822,
+      "class": "pin",
+      "crop_stem": "img3372_pin13"
+    },
+    {
+      "x": 423.4375,
+      "y": 564.375,
+      "width": 147.34375,
+      "height": 167.8125,
+      "confidence": 0.28736767172813416,
+      "class": "pin",
+      "crop_stem": "img3372_pin14"
+    },
+    {
+      "x": 833.75,
+      "y": 588.75,
+      "width": 129.765625,
+      "height": 121.25,
+      "confidence": 0.9352282881736755,
+      "class": "pin",
+      "crop_stem": "img3372_pin15"
+    },
+    {
+      "x": 105.78125,
+      "y": 665.625,
+      "width": 206.5625,
+      "height": 282.34375,
+      "confidence": 0.9435559511184692,
+      "class": "pin",
+      "crop_stem": "img3372_pin16"
+    },
+    {
+      "x": 865.0,
+      "y": 745.625,
+      "width": 151.328125,
+      "height": 163.75,
+      "confidence": 0.9370958209037781,
+      "class": "pin",
+      "crop_stem": "img3372_pin17"
+    },
+    {
+      "x": 685.0,
+      "y": 926.875,
+      "width": 246.25,
+      "height": 392.1875,
+      "confidence": 0.9558166265487671,
+      "class": "pin",
+      "crop_stem": "img3372_pin18"
+    },
+    {
+      "x": 311.875,
+      "y": 990.0,
+      "width": 514.6875,
+      "height": 392.1875,
+      "confidence": 0.9066531658172607,
+      "class": "pin",
+      "crop_stem": "img3372_pin19"
+    },
+    {
+      "x": 281.5625,
+      "y": 1028.75,
+      "width": 129.375,
+      "height": 152.65625,
+      "confidence": 0.44004809856414795,
+      "class": "pin",
+      "crop_stem": "img3372_pin20"
+    },
+    {
+      "x": 458.4375,
+      "y": 1036.875,
+      "width": 142.109375,
+      "height": 150.234375,
+      "confidence": 0.3797808289527893,
+      "class": "pin",
+      "crop_stem": "img3372_pin21"
+    }
+  ],
+  "image": {
+    "width": 960,
+    "height": 1280
+  }
+}
