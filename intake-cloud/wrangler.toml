@@ -15,7 +15,7 @@ binding = "ASSETS"
 run_worker_first = true
 
 [vars]
-APP_NAME = "Fins & Pins: Sell My Collection (Cloud lab)"
+APP_NAME = "Fins & Pins: Sell My Collection"
 PUBLIC_BASE_URL = "https://finsandpins-intake-cloud.finsandpins.workers.dev"
 FROM_EMAIL = "offer@finsandpins.shop"
 NOREPLY_EMAIL = "noreply@finsandpins.shop"

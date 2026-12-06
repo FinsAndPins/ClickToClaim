@@ -171,3 +171,34 @@ export function finishIncompleteStaffEmail(opts: {
     ].join("\n"),
   };
 }
+
+/** Staff: Detect+price finished; Open CTM is ready (replaces Mac iMessage for cloud). */
+export function pricingReadyStaffEmail(opts: {
+  sellerName: string;
+  sellerEmail: string;
+  collectionId: string;
+  photoCount: number;
+  adminLink: string;
+  ctmLink: string;
+}): OutboundEmail {
+  return {
+    to: [],
+    subject: `Ready to price: ${opts.sellerName}`,
+    text: [
+      "A collection is ready for CTM / pricing.",
+      "",
+      `Name: ${opts.sellerName}`,
+      `Email: ${opts.sellerEmail}`,
+      `Photos: ${opts.photoCount}`,
+      `Collection: ${opts.collectionId}`,
+      "",
+      "Open CTM:",
+      opts.ctmLink,
+      "",
+      "Admin card:",
+      opts.adminLink,
+      "",
+      "Please don’t reply to this email. Use the links above.",
+    ].join("\n"),
+  };
+}

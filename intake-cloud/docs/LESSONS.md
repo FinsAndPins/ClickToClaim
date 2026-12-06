@@ -1,5 +1,12 @@
 # Intake lessons
 
+## 2026-12-06 Phase 1: seller parity + Resend + ready email
+
+- **Symptom:** Lab looked like a lab (CLOUD LAB banner); Lexi had no mail when CTM was ready; offer mail blocked without Resend.
+- **Cause:** Lab chrome + `NOTIFY_LEXI` off without a staff-email substitute; Resend secret missing until wired.
+- **Rule:** Seller chrome matches non-cloud (no lab banner). Keep invite-only. Staff ready mail = `pricingReadyStaffEmail` to `STAFF_ALERT_EMAILS` (finsandpins@gmail.com) once per collection when `overlay_url` + `cloud_done`. Do not flip `NOTIFY_LEXI` for this. Wire Resend before Lexi reviews offer email. Skip ready-mail for collections idle >6h so cron heal after deploy does not spam.
+- **Where:** `intake-cloud/src/html.ts`, `email.ts`, `app.ts` `notifyPricingReadyOnce`; secret via `scripts/wire_lab_resend.sh`
+
 ## 2026-11-16 — Preflight: double Detect + missing overlay button
 
 - **Risks before next seller test:** (1) `send-to-ctp` left `cloud_queued` while also `waitUntil(detect)` → cron could start a second Cloud Run job. (2) Admin page did not auto-refresh, so Open pricing overlay looked “missing” after Detect. (3) waitUntil could die after claiming `cloud_running` with only `cloud_pending:…` folder.

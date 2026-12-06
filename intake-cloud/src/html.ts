@@ -15,13 +15,9 @@ export function layout(opts: {
   staff?: boolean;
   extraHead?: string;
 }): string {
-  const nav = opts.staff
-    ? `<nav class="topnav"><a href="/admin">Dashboard</a><a href="/admin/alerts">Moderation alerts</a><a href="/admin/waiting">Waiting / received</a><a href="/">Seller site</a></nav>`
-    : `<nav class="topnav"><a href="/">Sell my collection</a><a href="/privacy">Privacy &amp; terms</a></nav>`;
-  const labBanner =
-    String(opts.env.CLOUD_LAB || "") === "1"
-      ? `<div class="flash ok" style="margin:0;border-radius:0;text-align:center">CLOUD LAB — separate from production sellmycollection. Mac handoff off. Lexi notify off. Pricing runs on Google Cloud.</div>`
-      : "";
+  // Match non-cloud seller chrome (no CLOUD LAB banner / brand header).
+  const staffNav = `<nav class="staff-nav"><a href="/admin">Dashboard</a><a href="/admin/alerts">Moderation alerts</a><a href="/admin/waiting">Waiting / received</a><a href="/">Seller site</a></nav>`;
+  const sellerFoot = `<footer class="site-footer"><nav class="footnav"><a href="/privacy">Privacy and terms</a></nav></footer>`;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -32,14 +28,11 @@ export function layout(opts: {
   ${opts.extraHead || ""}
 </head>
 <body>
-  ${labBanner}
-  <header class="site-header">
-    <div class="brand">Fins &amp; Pins</div>
-    ${nav}
-  </header>
+  ${opts.staff ? staffNav : ""}
   <main class="wrap">
     ${opts.body}
   </main>
+  ${opts.staff ? "" : sellerFoot}
 </body>
 </html>`;
 }

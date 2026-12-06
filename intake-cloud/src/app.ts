@@ -11,6 +11,7 @@ import {
   moderationAlertEmail,
   sellerPhotosRejectedEmail,
   finishIncompleteStaffEmail,
+  pricingReadyStaffEmail,
 } from "./email";
 import { purgeAbandonedDraft } from "./progressive";
 import { centsToDollars, declinedWantedMore, offerHelpers, parseDollarsToCents, percentOfValue } from "./money";
@@ -615,6 +616,71 @@ async function logEvent(
 }
 
 /**
+ * Email finsandpins@gmail.com (STAFF_ALERT_EMAILS) once when Open CTM is ready.
+ * Idempotent via events.pricing_ready_emailed. Does not use NOTIFY_LEXI / iMessage.
+ */
+async function notifyPricingReadyOnce(env: Bindings, collectionId: string): Promise<void> {
+  try {
+    const prior = await env.DB.prepare(
+      `SELECT 1 AS ok FROM events WHERE collection_id = ? AND type = 'pricing_ready_emailed' LIMIT 1`
+    )
+      .bind(collectionId)
+      .first<{ ok: number }>();
+    if (prior) return;
+
+    const row = await env.DB.prepare(
+      `SELECT id, seller_name, seller_email, photo_count, overlay_url, mac_handoff_status, mac_handoff_at, updated_at
+       FROM collections WHERE id = ?`
+    )
+      .bind(collectionId)
+      .first<{
+        id: string;
+        seller_name: string;
+        seller_email: string;
+        photo_count: number;
+        overlay_url: string | null;
+        mac_handoff_status: string | null;
+        mac_handoff_at: string | null;
+        updated_at: string;
+      }>();
+    if (!row?.overlay_url) return;
+    if (row.mac_handoff_status && row.mac_handoff_status !== "cloud_done") return;
+    // Avoid spamming staff for old lab collections when cron heals after deploy.
+    const stamp = Date.parse(String(row.mac_handoff_at || row.updated_at || ""));
+    if (Number.isFinite(stamp) && Date.now() - stamp > 6 * 60 * 60 * 1000) return;
+
+    const base = env.PUBLIC_BASE_URL.replace(/\/$/, "");
+    const adminLink = `${base}/admin/collections/${row.id}`;
+    const ctmLink = `${base}/admin/collections/${row.id}/cloud-ctm`;
+    const mail = pricingReadyStaffEmail({
+      sellerName: row.seller_name,
+      sellerEmail: row.seller_email,
+      collectionId: row.id,
+      photoCount: row.photo_count,
+      adminLink,
+      ctmLink,
+    });
+    mail.to = staffEmails(env);
+    if (!mail.to.length) return;
+
+    const sent = await sendEmail(env, mail);
+    if (!sent.sent) {
+      console.error("pricing_ready_email_failed", collectionId, sent.error);
+      await logEvent(env.DB, collectionId, "system", "pricing_ready_email_failed", {
+        error: sent.error || "unknown",
+      });
+      return;
+    }
+    await logEvent(env.DB, collectionId, "system", "pricing_ready_emailed", {
+      to: mail.to,
+      ctm: ctmLink,
+    });
+  } catch (e) {
+    console.error("pricing_ready_email_error", collectionId, e);
+  }
+}
+
+/**
  * Cloud lab: queue GCP pricing instead of Mac CollectionsToPrice handoff.
  * Reuses mac_handoff_* columns as cloud job markers so we avoid a schema fork.
  * Status: cloud_queued | cloud_running | cloud_awaiting_boxes | cloud_confirming | cloud_done | cloud_failed
@@ -840,6 +906,7 @@ async function continuePricingAfterDetect(
     via: opts?.via || "auto",
     notify_lexi: false,
   });
+  await notifyPricingReadyOnce(env, collectionId);
   return true;
 }
 
@@ -1005,6 +1072,7 @@ async function runCloudPricingForCollection(env: Bindings, collectionId: string,
     notify_lexi: false,
     one_shot: true,
   });
+  await notifyPricingReadyOnce(env, collectionId);
 }
 
 function adminUrl(env: Bindings, collectionId: string) {
@@ -1496,7 +1564,7 @@ app.get("/privacy", (c) => {
       <h2>Getting pins to us and payment</h2>
       <p>You choose either: ship within the United States (USPS, UPS, or similar), or drop off with Fins and Pins at a pin event in person in Florida. If you accept, we pay PayPal Goods and Services first. If you chose shipping, you then ship to us in Florida using your own postage, and we show our ship-to address after you accept. If you chose drop-off, we'll coordinate the Florida event handoff after you accept.</p>
       <h2>How we email you</h2>
-      <p>We only email about your offer, using the address you enter. Use the link in that email to accept or decline. If a photo fails automated safety checks, we email you and delete those files.</p>
+      <p>We only email about your offer, using the address you enter. Use the link in that email to accept or decline.</p>
     </div>`
   );
 });
@@ -2027,7 +2095,7 @@ app.get("/thanks", (c) => {
     `<h1>We have your photos</h1>
     <div class="card">
       <p>Thanks for submitting your collection! We’ll email you our best offer to the address you submitted within 24 business hours.</p>
-      <p class="hint">We still run a quick automated safety check in the background. If a photo doesn’t pass, we’ll email you and those files are not kept.</p>
+      <p class="hint">We still run a quick automated safety check in the background. If a photo doesn’t pass, we’ll email you and those files are not kept. Use the link in the offer email to accept or decline.</p>
     </div>`
   );
 });
@@ -2224,7 +2292,8 @@ app.get("/api/boxes/:token/status", async (c) => {
           .run();
         status = "cloud_done";
         label = phase === "finishing_remaining" ? "Match ready · more pins loading…" : "Match ready";
-        row = { ...row, mac_handoff_status: "cloud_done" };
+        row = { ...row, mac_handoff_status: "cloud_done", overlay_url: row.overlay_url || harnessLocal };
+        await notifyPricingReadyOnce(c.env, row.id);
       }
     }
   }
@@ -2379,6 +2448,7 @@ app.post("/api/boxes/:token/confirm", async (c) => {
       via: "seller_box_editor",
       notify_lexi: false,
     });
+    await notifyPricingReadyOnce(c.env, row.id);
   };
   try {
     c.executionCtx.waitUntil(run());
@@ -2612,6 +2682,7 @@ async function healStuckCloudJobs(env: Bindings): Promise<void> {
         phase,
         remaining_deferred: remainingDeferred,
       });
+      await notifyPricingReadyOnce(env, row.id);
       continue;
     }
 
@@ -2646,6 +2717,7 @@ async function healStuckCloudJobs(env: Bindings): Promise<void> {
           )
           .run();
         await clearConfirmPending(env, row.id);
+        await notifyPricingReadyOnce(env, row.id);
         // Cloud Run schedules finish-remaining on confirm; heal path below covers stuck jobs.
       }
       continue;
@@ -2665,6 +2737,9 @@ async function healStuckCloudJobs(env: Bindings): Promise<void> {
         )
           .bind(harnessLocal, nowIso(), "Harness link restored.", row.id)
           .run();
+        await notifyPricingReadyOnce(env, row.id);
+      } else {
+        await notifyPricingReadyOnce(env, row.id);
       }
     }
 
@@ -2746,6 +2821,7 @@ app.get("/boxes/:token/match", async (c) => {
     )
       .bind(nowIso(), nowIso(), harnessLocal, "Match ready (CTM v2).", row.id)
       .run();
+    await notifyPricingReadyOnce(c.env, row.id);
     return new Response(htmlText, {
       status: 200,
       headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
@@ -3375,7 +3451,7 @@ app.get("/admin/collections/:id", async (c) => {
       <form method="post" action="/admin/collections/${row.id}/hold-ctp" style="margin-top:8px">
         <button class="secondary" type="submit">Hold / don't price</button>
       </form>
-      <p class="hint">CLOUD LAB: RF-DETR then eBay immediately. Board Box Editor is optional for bad boxes (delta reprice only). Lexi notify is off.
+      <p class="hint">Detect then eBay run automatically after submit. Board Box Editor is optional for bad boxes (delta reprice only). When pricing is ready, we email finsandpins@gmail.com.
       ${
         row.mac_handoff_status
           ? ` Current: <strong>${escapeHtml(row.mac_handoff_status)}</strong>${
@@ -3699,6 +3775,7 @@ app.post("/admin/collections/:id/confirm-boxes-as-detected", async (c) => {
       remaining_deferred: result.remaining_deferred,
       notify_lexi: false,
     });
+    await notifyPricingReadyOnce(c.env, collectionId);
   };
   try {
     c.executionCtx.waitUntil(run());
@@ -3959,6 +4036,7 @@ app.post("/api/cloud/collections/:id/confirm-boxes", async (c) => {
     remaining_deferred: result.remaining_deferred,
     notify_lexi: false,
   });
+  await notifyPricingReadyOnce(c.env, collectionId);
   return c.json({
     ok: true,
     job_id: result.job_id || jobId,
@@ -4087,6 +4165,7 @@ app.post("/api/mac/handoff/:id/pricing-overlay", async (c) => {
     pricing_final_name: body.pricing_final_name || preparingInventoryFinalName(url),
     replaced: Boolean(row.overlay_url),
   });
+  await notifyPricingReadyOnce(c.env, row.id);
   return c.json({ ok: true });
 });
 
