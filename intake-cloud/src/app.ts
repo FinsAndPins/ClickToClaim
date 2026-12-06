@@ -14,7 +14,15 @@ import {
 } from "./email";
 import { purgeAbandonedDraft } from "./progressive";
 import { centsToDollars, declinedWantedMore, offerHelpers, parseDollarsToCents, percentOfValue } from "./money";
-import { addDaysIso, canStaffMove, KANBAN_COLUMNS, offerDueLabel, offerExpired, staffNextStatuses } from "./workflow";
+import {
+  addDaysIso,
+  adminBoardColumn,
+  canStaffMove,
+  KANBAN_COLUMNS,
+  offerDueLabel,
+  offerExpired,
+  staffNextStatuses,
+} from "./workflow";
 import { requireStaff, requireMacOrStaff } from "./auth";
 import { getCookie, setCookie } from "hono/cookie";
 import { INVITE_COOKIE, inviteGateEnabled, presentedInviteMatches } from "./invite";
@@ -1324,7 +1332,7 @@ app.use("*", async (c, next) => {
   ) {
     // /boxes + /api/boxes use box_review_token; /api/cloud is staff-gated on the route;
     // /internal/cloud-run uses invoke key. /api/cloud must bypass invite so harness
-    // assets (CTM/CTP/ui_data) load after "Open pricing overlay".
+    // assets (CTM/CTP/ui_data) load after "Open CTM".
     return next();
   }
   const q = c.req.query("invite");
@@ -2570,7 +2578,7 @@ async function healStuckCloudJobs(env: Bindings): Promise<void> {
     }
 
     // Confirm finished on Cloud Run but Worker waitUntil died before D1 got overlay_url.
-    // Without this, admin stays on "Detect + price" / no Open pricing overlay.
+    // Without this, admin stays on "Detect + price" / no Open CTM.
     const harnessReadyPhases = new Set([
       "match_ready",
       "finishing_remaining",
@@ -2999,19 +3007,21 @@ app.post("/o/:token/decline", async (c) => {
 app.get("/admin", async (c) => {
   const staff = await requireStaff(c.env, c.req.raw);
   if (staff instanceof Response) return staff;
-  const rows = await c.env.DB.prepare(`SELECT * FROM collections ORDER BY updated_at DESC`).all<CollectionRow>();
-  const byStatus = new Map<string, CollectionRow[]>();
-  for (const col of KANBAN_COLUMNS) byStatus.set(col.id, []);
+  type AdminBoardRow = CollectionRow & { mac_handoff_status?: string | null };
+  const rows = await c.env.DB.prepare(`SELECT * FROM collections ORDER BY updated_at DESC`).all<AdminBoardRow>();
+  const byColumn = new Map<string, AdminBoardRow[]>();
+  for (const col of KANBAN_COLUMNS) byColumn.set(col.id, []);
   for (const r of rows.results || []) {
-    const list = byStatus.get(r.status) || [];
+    const bucket = adminBoardColumn(r);
+    const list = byColumn.get(bucket) || [];
     list.push(r);
-    byStatus.set(r.status, list);
+    byColumn.set(bucket, list);
   }
   const cols = KANBAN_COLUMNS.map((col) => {
     const source =
       col.id === "declined"
-        ? (byStatus.get("declined") || []).filter((r) => !declinedWantedMore(r))
-        : byStatus.get(col.id) || [];
+        ? (byColumn.get("declined") || []).filter((r) => !declinedWantedMore(r))
+        : byColumn.get(col.id) || [];
     const cards = source
       .map((r) => {
         const img = r.cover_photo_id
@@ -3024,12 +3034,19 @@ app.get("/admin", async (c) => {
           r.asking_cents != null
             ? `<div class="meta">Had in mind ${escapeHtml(centsToDollars(r.asking_cents))}</div>`
             : "";
-        return `<a class="mini" href="/admin/collections/${r.id}">${img}<div class="who">${escapeHtml(r.seller_name)}</div><div class="meta">${escapeHtml(offer)} · ${r.photo_count} photos</div>${asking}${dueHtml}</a>`;
+        const handoff = String(r.mac_handoff_status || "").trim();
+        const runHint =
+          col.id === "pricing_running" && handoff
+            ? `<div class="meta">${escapeHtml(handoff.replace(/^cloud_/, "").replace(/_/g, " "))}</div>`
+            : col.id === "pricing" && r.overlay_url
+              ? `<div class="meta">CTM ready</div>`
+              : "";
+        return `<a class="mini" href="/admin/collections/${r.id}">${img}<div class="who">${escapeHtml(r.seller_name)}</div><div class="meta">${escapeHtml(offer)} · ${r.photo_count} photos</div>${asking}${runHint}${dueHtml}</a>`;
       })
       .join("");
     const declinedCol = `<section class="col"><h3>${escapeHtml(col.label)} (${source.length})</h3>${cards || `<p class="hint">Empty</p>`}</section>`;
     if (col.id !== "declined") return declinedCol;
-    const more = (byStatus.get("declined") || []).filter(declinedWantedMore);
+    const more = (byColumn.get("declined") || []).filter(declinedWantedMore);
     const moreCards = more
       .map((r) => {
         const img = r.cover_photo_id
@@ -3052,7 +3069,7 @@ app.get("/admin", async (c) => {
     c.env,
     "Dashboard",
     `<h1>Collections</h1>
-     <p class="lede">Signed in as ${escapeHtml(staff.email)}. Sellers never see this board.</p>
+     <p class="lede">Signed in as ${escapeHtml(staff.email)}. Sellers never see this board. <strong>Pricing Running</strong> = auto Detect/eBay in progress. <strong>Ready to Price</strong> = open the harness for CTM/CTP.</p>
      <div class="kanban">${cols}</div>`,
     true
   );
@@ -3166,14 +3183,19 @@ app.get("/admin/collections/:id", async (c) => {
     ? `<p style="margin-top:10px"><a class="btn secondary" href="${boxEditorHref}">Edit boxes (optional)</a></p>
        <p class="hint">Only if detections look wrong. Saving reprices added/moved boxes, drops deleted ones, and keeps unchanged eBay results.</p>`
     : "";
-  // Same label as non-cloud intake admin ("Open pricing overlay"). Prefer same-origin cloud proxy.
+  // Staff starts on CTM (new_ctm.html), not Overlay index.html.
   const cloudJobForOverlay = cloudJobIdFromFolder(
     (row as CollectionRow & { mac_handoff_folder?: string | null }).mac_handoff_folder
   );
-  const overlayHref = row.overlay_url
+  const ctmHref = row.overlay_url
     ? cloudJobForOverlay
-      ? `/admin/collections/${row.id}/cloud-harness`
-      : row.overlay_url
+      ? `/admin/collections/${row.id}/cloud-ctm`
+      : String(row.overlay_url)
+          .replace(/\/index\.html(\?.*)?$/i, "/new_ctm.html$1")
+          .replace(
+            /\/testing_ui_visual_baseline\/?(\?.*)?$/i,
+            "/testing_ui_visual_baseline/new_ctm.html$1"
+          )
     : "";
   const detectBusy =
     row.mac_handoff_status === "cloud_running" ||
@@ -3188,12 +3210,12 @@ app.get("/admin/collections/:id", async (c) => {
               : "Detect + price"
         }</button>
       </form>`;
-  const overlayBlock = overlayHref
-    ? `<p><a class="btn" href="${overlayHref}" target="_blank" rel="noopener">Open pricing overlay</a></p>
-       <p class="hint">Same as Mac intake: CTM / CTP Match writes Firebase; Overlay loads those prices (Firebase sync). Hard-refresh if badges look stale. Lexi is not texted from this lab.</p>
+  const overlayBlock = ctmHref
+    ? `<p><a class="btn" href="${escapeHtml(ctmHref)}" target="_blank" rel="noopener">Open CTM</a></p>
+       <p class="hint">Starts on ClickToMatch. CTM / CTP Match writes Firebase; Overlay syncs those prices. Hard-refresh if badges look stale. Lexi is not texted from this lab.</p>
        ${optionalBoxEdit}`
     : pricingBusy
-      ? `<p class="hint"><strong>Pricing in progress</strong> (${escapeHtml(row.mac_handoff_status || "")}). Refresh in a minute for <strong>Open pricing overlay</strong>.</p>
+      ? `<p class="hint"><strong>Pricing in progress</strong> (${escapeHtml(row.mac_handoff_status || "")}). Refresh in a minute for <strong>Open CTM</strong>.</p>
          ${optionalBoxEdit}`
       : awaitingBoxes
         ? `<p class="hint">Detect finished; continuing into eBay shortly.</p>
@@ -3206,7 +3228,7 @@ app.get("/admin/collections/:id", async (c) => {
              <form method="post" action="/admin/collections/${row.id}/resume-finish" style="margin-top:8px">
                <button type="submit">Resume photo finish now</button>
              </form>`
-          : `<p class="hint">Pricing starts automatically after submit (same as non-cloud). <strong>Open pricing overlay</strong> appears here when Match is ready.</p>
+          : `<p class="hint">Pricing starts automatically after submit (same as non-cloud). <strong>Open CTM</strong> appears here when Match is ready.</p>
              ${detectPriceForm}
              <p class="hint" style="margin-top:8px">Use <strong>Detect + price</strong> only to retry a failed run.</p>`;
   const next = staffNextStatuses(row.status)
@@ -3251,15 +3273,15 @@ app.get("/admin/collections/:id", async (c) => {
          }. Confirm Goods &amp; Services before you send.</p>
        </div>`
     : "";
-  // While Detect/confirm is in flight, auto-refresh until Open pricing overlay is ready.
+  // While Detect/confirm is in flight, auto-refresh until Open CTM is ready.
   const wantPricingPoll =
     pricingBusy ||
     awaitingBoxes ||
     c.req.query("pricing") === "1" ||
     Boolean(c.req.query("ok") && /Detect \+ price started/i.test(String(c.req.query("ok") || "")));
   const pricingPollScript =
-    wantPricingPoll && !overlayHref
-      ? `<script>(function(){var n=0;function tick(){n++;if(n>90)return;fetch(location.pathname+"?poll=1",{cache:"no-store",credentials:"same-origin"}).then(function(r){return r.text()}).then(function(t){if(t.indexOf("Open pricing overlay</a>")>=0||t.indexOf(">Open pricing overlay<")>=0){location.replace(location.pathname+"?ok="+encodeURIComponent("Pricing overlay ready."));return}setTimeout(tick,5000)}).catch(function(){setTimeout(tick,8000)})}setTimeout(tick,4000)})();</script>`
+    wantPricingPoll && !ctmHref
+      ? `<script>(function(){var n=0;function tick(){n++;if(n>90)return;fetch(location.pathname+"?poll=1",{cache:"no-store",credentials:"same-origin"}).then(function(r){return r.text()}).then(function(t){if(t.indexOf("Open CTM</a>")>=0||t.indexOf(">Open CTM<")>=0){location.replace(location.pathname+"?ok="+encodeURIComponent("CTM ready."));return}setTimeout(tick,5000)}).catch(function(){setTimeout(tick,8000)})}setTimeout(tick,4000)})();</script>`
       : "";
   return html(
     c.env,
@@ -3626,7 +3648,7 @@ app.post("/admin/collections/:id/send-to-ctp", async (c) => {
   }
   return c.redirect(
     `/admin/collections/${row.id}?ok=${encodeURIComponent(
-      "Detect + price started. This page refreshes until Open pricing overlay appears."
+      "Detect + price started. This page refreshes until Open CTM appears."
     )}&pricing=1`
   );
 });
@@ -3964,6 +3986,19 @@ app.get("/admin/collections/:id/cloud-harness", async (c) => {
   return fetchCloudHarnessHtml(c.env, m[1]);
 });
 
+/** Staff pricing entry: ClickToMatch (new_ctm.html), same start as seller Match. */
+app.get("/admin/collections/:id/cloud-ctm", async (c) => {
+  const staff = await requireStaff(c.env, c.req.raw);
+  if (staff instanceof Response) return staff;
+  const row = await c.env.DB.prepare(`SELECT mac_handoff_folder FROM collections WHERE id = ?`)
+    .bind(c.req.param("id"))
+    .first<{ mac_handoff_folder: string | null }>();
+  const folder = row?.mac_handoff_folder || "";
+  const m = /^cloud:(.+)$/.exec(folder);
+  if (!m) return c.text("No cloud job yet for this collection", 404);
+  return fetchCloudJobFile(c.env, m[1], "testing_ui_visual_baseline/new_ctm.html");
+});
+
 app.get("/api/cloud/jobs/:jobId/file/*", async (c) => {
   const staff = await requireStaff(c.env, c.req.raw);
   if (staff instanceof Response) return staff;
@@ -4032,7 +4067,7 @@ app.post("/api/mac/handoff/:id/pricing-overlay", async (c) => {
     overlay_url?: string;
     pricing_final_name?: string;
   };
-  // Staff button opens the harness overlay (index.html), not CTM (new_ctm.html).
+  // Store a harness URL; admin CTA opens CTM (new_ctm.html) via cloud-ctm or path rewrite.
   const url = String(body.overlay_url || "")
     .trim()
     .replace(/\/new_ctm\.html(\?.*)?$/i, "/index.html$1");

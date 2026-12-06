@@ -1,8 +1,12 @@
 import type { Status } from "./types";
 
-export const KANBAN_COLUMNS: { id: Status; label: string }[] = [
+/** Dashboard column ids. `pricing_running` is display-only (DB status stays `pricing`). */
+export type BoardColumnId = Status | "pricing_running";
+
+export const KANBAN_COLUMNS: { id: BoardColumnId; label: string }[] = [
   { id: "submitted", label: "Submitted" },
-  { id: "pricing", label: "Pricing" },
+  { id: "pricing_running", label: "Pricing Running" },
+  { id: "pricing", label: "Ready to Price" },
   { id: "offer_sent", label: "Offer sent" },
   { id: "accepted", label: "Accepted" },
   { id: "paid", label: "Paid" },
@@ -12,6 +16,38 @@ export const KANBAN_COLUMNS: { id: Status; label: string }[] = [
   { id: "declined", label: "Declined" },
   { id: "withdrawn", label: "Withdrawn" },
 ];
+
+const PRICING_RUNNING_HANDOFF = new Set([
+  "cloud_queued",
+  "cloud_running",
+  "cloud_awaiting_boxes",
+  "cloud_confirming",
+  "queued",
+]);
+
+/** Split DB `pricing` into Running vs Ready to Price (CTM/CTP). */
+export function adminBoardColumn(row: {
+  status: Status | string;
+  mac_handoff_status?: string | null;
+  overlay_url?: string | null;
+}): BoardColumnId {
+  if (row.status !== "pricing") return row.status as Status;
+  const handoff = String(row.mac_handoff_status || "").trim();
+  if (PRICING_RUNNING_HANDOFF.has(handoff)) return "pricing_running";
+  // Harness ready, or staff can open/retry (done / delivered / failed / held).
+  if (
+    row.overlay_url ||
+    handoff === "cloud_done" ||
+    handoff === "delivered" ||
+    handoff === "cloud_failed" ||
+    handoff === "failed" ||
+    handoff === "held"
+  ) {
+    return "pricing";
+  }
+  // Status flipped to pricing but job not claimed yet.
+  return "pricing_running";
+}
 
 /** Staff-driven status changes (not accept/decline/send-offer). */
 const STAFF_NEXT: Partial<Record<Status, Status[]>> = {

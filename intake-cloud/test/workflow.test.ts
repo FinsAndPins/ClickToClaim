@@ -1,6 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { addDaysIso, canStaffMove, offerDueLabel, offerExpired, staffNextStatuses } from "../src/workflow.ts";
+import {
+  addDaysIso,
+  adminBoardColumn,
+  canStaffMove,
+  offerDueLabel,
+  offerExpired,
+  staffNextStatuses,
+} from "../src/workflow.ts";
 import { centsToDollars, offerHelpers, parseDollarsToCents } from "../src/money.ts";
 import { inviteGateEnabled, presentedInviteMatches } from "../src/invite.ts";
 
@@ -36,6 +43,21 @@ describe("workflow", () => {
   it("shows 24h offer due on new submissions", () => {
     assert.equal(offerDueLabel(new Date().toISOString(), "submitted")?.endsWith("to send offer"), true);
     assert.equal(offerDueLabel(new Date().toISOString(), "offer_sent"), null);
+  });
+  it("splits pricing into running vs ready for the admin board", () => {
+    assert.equal(
+      adminBoardColumn({ status: "pricing", mac_handoff_status: "cloud_running" }),
+      "pricing_running"
+    );
+    assert.equal(
+      adminBoardColumn({
+        status: "pricing",
+        mac_handoff_status: "cloud_done",
+        overlay_url: "https://example/harness",
+      }),
+      "pricing"
+    );
+    assert.equal(adminBoardColumn({ status: "submitted" }), "submitted");
   });
 });
 

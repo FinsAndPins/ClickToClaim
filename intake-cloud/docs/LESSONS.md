@@ -159,9 +159,19 @@
 
 **Cause:** Intake linker used Named Collections’ CTM share URL.
 
-**Rule:** Store and link `testing_ui_visual_baseline/index.html` (the overlay). Rewrite `new_ctm.html` → `index.html` on ingest. Pull total still uses `ui_data.json` / Firebase and does not care which page the button opens.
+**Rule (superseded 2026-12-06 for cloud lab):** Was store/link Overlay `index.html`. Cloud admin now labels **Open CTM** and opens `new_ctm.html` (pricing starts on Match). Stored `overlay_url` may still be Overlay; CTA rewrites or uses `/cloud-ctm`.
 
 **Where:** `link_pricing_overlay_once.py`; intake `POST /api/mac/handoff/:id/pricing-overlay`
+
+## 2026-12-06 — Admin CTA Open CTM (not Overlay)
+
+**Symptom:** Staff “Open pricing overlay” opened Overlay `index.html`; pricing process starts on CTM.
+
+**Cause:** Earlier rule preferred Overlay for the staff button.
+
+**Rule:** Cloud admin button = **Open CTM** → `/admin/collections/:id/cloud-ctm` (`testing_ui_visual_baseline/new_ctm.html`). Poll/copy look for that label. Keep `/cloud-harness` for Overlay if needed.
+
+**Where:** `intake-cloud/src/app.ts`
 
 ## 2026-10-11 — Safari autofill not counting as filled
 
