@@ -1,5 +1,12 @@
 # Intake lessons
 
+## 2026-12-06 Phase 2: sellmycollection → cloud Worker
+
+- **Symptom:** Needed real hostname for Lexi/users without losing non-cloud history.
+- **Cause:** Two Workers / two DBs; DNS-only flip would hide production collections.
+- **Rule:** Backup both D1s. Merge cloud rows + copy cloud R2 keys into production `intake` / `finsandpins-intake`. Park old Worker on `sellmycollection-mac.finsandpins.shop`. Point `sellmycollection.finsandpins.shop` at `finsandpins-intake-cloud` with production DB/R2 bindings. Keep invite-only. Access on public admin; DEV_ADMIN bypass only on `*.workers.dev`.
+- **Where:** `Cursor Projects/IntakeCutover_20261206/`; `intake-cloud/wrangler.toml`; `intake/wrangler.toml`
+
 ## 2026-12-06 Phase 1: seller parity + Resend + ready email
 
 - **Symptom:** Lab looked like a lab (CLOUD LAB banner); Lexi had no mail when CTM was ready; offer mail blocked without Resend.

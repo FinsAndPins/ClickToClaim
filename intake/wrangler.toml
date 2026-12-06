@@ -3,7 +3,8 @@ main = "src/index.ts"
 compatibility_date = "2026-08-01"
 compatibility_flags = ["nodejs_compat"]
 
-# Public hostname: sellmycollection.finsandpins.shop (Worker custom domain).
+# Rollback / archive hostname after 2026-12-06 cutover (Mac-path Worker).
+# Live sellers use finsandpins-intake-cloud on sellmycollection.finsandpins.shop.
 # After deploy (Mac):
 #   npx wrangler secret put GOOGLE_VISION_API_KEY
 #   npx wrangler secret put RESEND_API_KEY
@@ -12,7 +13,7 @@ compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
 [[routes]]
-pattern = "sellmycollection.finsandpins.shop"
+pattern = "sellmycollection-mac.finsandpins.shop"
 custom_domain = true
 
 [assets]
@@ -22,7 +23,7 @@ run_worker_first = true
 
 [vars]
 APP_NAME = "Fins & Pins: Sell My Collection"
-PUBLIC_BASE_URL = "https://sellmycollection.finsandpins.shop"
+PUBLIC_BASE_URL = "https://sellmycollection-mac.finsandpins.shop"
 FROM_EMAIL = "offer@finsandpins.shop"
 NOREPLY_EMAIL = "noreply@finsandpins.shop"
 # INVITE_CODE is a secret in production (never commit a real code here).

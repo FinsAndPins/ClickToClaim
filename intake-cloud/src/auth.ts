@@ -5,12 +5,24 @@ export function isProduction(env: Bindings): boolean {
   return (env.ENVIRONMENT || "").toLowerCase() === "production";
 }
 
+function allowDevAdminBypass(env: Bindings, request: Request): boolean {
+  if (!isProduction(env)) return true;
+  // Emergency: workers.dev lab URL still allows DEV_ADMIN_EMAIL without Access.
+  try {
+    const host = new URL(request.url).hostname.toLowerCase();
+    if (host.endsWith(".workers.dev")) return true;
+  } catch {
+    /* ignore */
+  }
+  return String((env as Bindings & { ALLOW_DEV_ADMIN?: string }).ALLOW_DEV_ADMIN || "") === "1";
+}
+
 export function staffEmailFromRequest(env: Bindings, request: Request): string | null {
   const access = request.headers.get("Cf-Access-Authenticated-User-Email");
   if (access && splitEmails(env.STAFF_EMAILS).includes(access.trim().toLowerCase())) {
     return access.trim().toLowerCase();
   }
-  if (!isProduction(env)) {
+  if (allowDevAdminBypass(env, request)) {
     const dev = (env.DEV_ADMIN_EMAIL || "").trim().toLowerCase();
     if (dev) return dev;
   }

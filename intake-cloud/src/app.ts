@@ -1421,7 +1421,7 @@ app.use("*", async (c, next) => {
 app.get("/health", (c) =>
   c.json({
     ok: true,
-    service: "intake-cloud-lab",
+    service: "intake-cloud",
     cloud_lab: String(c.env.CLOUD_LAB || "") === "1",
     cloud_price_configured: cloudPricingConfigured(c.env),
     notify_lexi: String(c.env.NOTIFY_LEXI || "0") === "1",
