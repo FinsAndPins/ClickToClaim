@@ -1399,8 +1399,8 @@ app.use("*", async (c, next) => {
     OPEN_PATHS.has(path)
   ) {
     // /boxes + /api/boxes use box_review_token; /api/cloud is staff-gated on the route;
-    // /internal/cloud-run uses invoke key. /api/cloud must bypass invite so harness
-    // assets (CTM/CTP/ui_data) load after "Open CTM".
+    // /internal/cloud-run uses invoke key. Browser CTM/CTP bases use /admin/cloud-jobs/
+    // (Access-covered). /api/cloud remains for programmatic staff calls.
     return next();
   }
   const q = c.req.query("invite");
@@ -4075,6 +4075,19 @@ app.get("/admin/collections/:id/cloud-ctm", async (c) => {
   const m = /^cloud:(.+)$/.exec(folder);
   if (!m) return c.text("No cloud job yet for this collection", 404);
   return fetchCloudJobFile(c.env, m[1], "testing_ui_visual_baseline/new_ctm.html");
+});
+
+/**
+ * Access-covered harness file proxy. Cloudflare Access on `/admin*` injects staff identity
+ * here, so CTM → new_ctp.html and assets work after one Access login (unlike `/api/cloud/...`).
+ */
+app.get("/admin/cloud-jobs/:jobId/file/*", async (c) => {
+  const staff = await requireStaff(c.env, c.req.raw);
+  if (staff instanceof Response) return staff;
+  const jobId = c.req.param("jobId");
+  const filePath = c.req.path.replace(`/admin/cloud-jobs/${jobId}/file/`, "");
+  if (!filePath || filePath.includes("..")) return c.text("Invalid path", 400);
+  return fetchCloudJobFile(c.env, jobId, filePath);
 });
 
 app.get("/api/cloud/jobs/:jobId/file/*", async (c) => {

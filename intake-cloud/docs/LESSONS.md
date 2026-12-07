@@ -1,5 +1,12 @@
 # Intake lessons
 
+## 2026-12-06 CTM works, Continue to CTP shows Staff only / new_ctp.txt
+
+- **Symptom:** After Access login, Open CTM worked; “Continue to ClickToPrice (no match)” showed plain “Staff only. Sign in with Cloudflare Access.” and Chrome downloaded `new_ctp.txt`.
+- **Cause:** Harness `<base>` pointed at `/api/cloud/jobs/.../file/`. Access protects `/admin*` only, so that navigation never got `Cf-Access-Authenticated-User-Email`; Worker `requireStaff` returned text/plain 403. Dashboard login (`dash.cloudflare.com`) is unrelated.
+- **Rule:** Browser harness bases must live under `/admin/cloud-jobs/{jobId}/file/` so Access covers CTM, CTP, and assets. Keep `/api/cloud/jobs/...` for API clients. Staff must Access-auth on sellmycollection (Google), not the Cloudflare account dashboard.
+- **Where:** `intake-cloud/src/cloud_price.ts` `rewriteCloudHarnessHtml`; `app.ts` `GET /admin/cloud-jobs/:jobId/file/*`
+
 ## 2026-12-06 SafeSearch false-positives on pin boards (adult + racy)
 
 - **Symptom:** Clean Disneyland D boards rejected (`adult.LIKELY` + `racy.VERY_LIKELY`); after relaxing adult, same boards still failed on `racy.VERY_LIKELY` alone.
@@ -38,7 +45,7 @@
 
 - **Symptom:** Staff could open `/admin/.../cloud-harness` but ClickToMatch / ClickToPrice assets 403’d; button label also unclear vs Mac “Open pricing overlay”.
 - **Cause:** Invite middleware required a cookie for `/api/cloud/*` even though those routes are staff-gated. Cloud Run `<base href>` pointed at Cloud Run, so asset URLs never hit the Worker proxy.
-- **Rule:** Bypass invite for `/api/cloud/` (staff auth on the route). Rewrite harness HTML `<base>` + file URLs to `/api/cloud/jobs/{id}/file/...`. Admin button label = **Open pricing overlay** (same as non-cloud).
+- **Rule:** Bypass invite for `/api/cloud/` (staff auth on the route). Browser harness `<base>` must be `/admin/cloud-jobs/{id}/file/...` so Access covers CTM/CTP (see 2026-12-06 CTP Staff-only lesson). Admin button = **Open CTM**.
 - **Where:** `app.ts` invite middleware; `cloud_price.ts` `rewriteCloudHarnessHtml`
 
 ## 2026-11-16 — Staff Detect auto-prices; BBE optional delta

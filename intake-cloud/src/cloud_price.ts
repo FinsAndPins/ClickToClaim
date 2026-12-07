@@ -329,30 +329,33 @@ export function rewriteEmbeddedUiDataCollab(html: string): string {
 }
 
 /**
- * Point Mac-shaped harness HTML at this Worker’s staff file proxy so CTM/CTP/assets
- * load same-origin (Cloud Run injects its own /jobs/.../file base which browsers cannot auth).
+ * Point Mac-shaped harness HTML at the Access-covered admin file proxy so CTM/CTP/assets
+ * load same-origin under `/admin*` (Cloudflare Access already gates `/admin*`).
+ * Do not use `/api/cloud/jobs/...` as the browser base: Access often does not cover that
+ * path, so "Continue to ClickToPrice" returns plain "Staff only..." (2026-12-06).
  */
 export function rewriteCloudHarnessHtml(html: string, jobId: string): string {
-  const fileBase = `/api/cloud/jobs/${encodeURIComponent(jobId)}/file/`;
+  const fileBase = `/admin/cloud-jobs/${encodeURIComponent(jobId)}/file/`;
   const uiBase = `${fileBase}testing_ui_visual_baseline/`;
   let out = html;
-  // Absolute Cloud Run (or mistaken host+/api/cloud) bases → Worker relative base.
+  // Absolute Cloud Run / api-cloud / admin-cloud bases → Access-covered admin base.
   out = out.replace(
-    /<base\s+href=["'][^"']*\/(?:jobs|api\/cloud\/jobs)\/[^/"']+\/file\/testing_ui_visual_baseline\/["']\s*\/?>/gi,
+    /<base\s+href=["'][^"']*\/(?:jobs|api\/cloud\/jobs|admin\/cloud-jobs)\/[^/"']+\/file\/testing_ui_visual_baseline\/["']\s*\/?>/gi,
     `<base href="${uiBase}">`
   );
   if (!/<base\s/i.test(out) && /<head>/i.test(out)) {
     out = out.replace(/<head>/i, `<head>\n  <base href="${uiBase}">`);
   }
-  // Absolute Cloud Run / mistaken host URLs → Worker proxy.
+  // Absolute Cloud Run / mistaken host URLs → Worker admin proxy.
   out = out.replace(
-    /https?:\/\/[^"'/\s]+\/(?:jobs|api\/cloud\/jobs)\/[^/"']+\/file\//g,
+    /https?:\/\/[^"'/\s]+\/(?:jobs|api\/cloud\/jobs|admin\/cloud-jobs)\/[^/"']+\/file\//g,
     fileBase
   );
-  // Bare /jobs/.../file/ only (do not rematch inside /api/cloud/jobs/...).
-  out = out.replace(/(?<!\/api\/cloud)\/jobs\/[^/"']+\/file\//g, fileBase);
-  // Normalize any already-proxied job file roots to this job id.
+  // Bare /jobs/.../file/ only (do not rematch inside /api/cloud/jobs/ or /admin/cloud-jobs/).
+  out = out.replace(/(?<!\/api\/cloud)(?<!\/admin\/cloud)\/jobs\/[^/"']+\/file\//g, fileBase);
+  // Normalize any already-proxied job file roots (api or admin) to this job id under /admin.
   out = out.replace(/\/api\/cloud\/jobs\/[^/"']+\/file\//g, fileBase);
+  out = out.replace(/\/admin\/cloud-jobs\/[^/"']+\/file\//g, fileBase);
   out = rewriteEmbeddedUiDataCollab(out);
   return out;
 }
