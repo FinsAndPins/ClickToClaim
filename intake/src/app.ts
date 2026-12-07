@@ -1621,11 +1621,13 @@ app.get("/admin/collections/:id", async (c) => {
   const helperHtml = helpers
     ? `<div class="helpers">
         <div><span>Harness total</span>${escapeHtml(centsToDollars(helpers.total))}</div>
-        <div><span>30%</span>${escapeHtml(centsToDollars(helpers.p30))}</div>
-        <div><span>40%</span>${escapeHtml(centsToDollars(helpers.p40))}</div>
-        <div><span>50%</span>${escapeHtml(centsToDollars(helpers.p50))}</div>
-        <div><span>60%</span>${escapeHtml(centsToDollars(helpers.p60))}</div>
-      </div>`
+        <button type="button" class="helper-pick" data-dollars="${helpers.p30 / 100}" aria-label="Use 30 percent as offer amount"><span>30%</span>${escapeHtml(centsToDollars(helpers.p30))}</button>
+        <button type="button" class="helper-pick" data-dollars="${helpers.p40 / 100}" aria-label="Use 40 percent as offer amount"><span>40%</span>${escapeHtml(centsToDollars(helpers.p40))}</button>
+        <button type="button" class="helper-pick" data-dollars="${helpers.p50 / 100}" aria-label="Use 50 percent as offer amount"><span>50%</span>${escapeHtml(centsToDollars(helpers.p50))}</button>
+        <button type="button" class="helper-pick" data-dollars="${helpers.p60 / 100}" aria-label="Use 60 percent as offer amount"><span>60%</span>${escapeHtml(centsToDollars(helpers.p60))}</button>
+      </div>
+      <p class="hint">Tap 30–60% to fill Offer amount, then send the offer email.</p>
+      <script>(function(){var card=document.getElementById("offer-card");var input=document.getElementById("offer-amount");document.querySelectorAll(".helper-pick").forEach(function(btn){btn.addEventListener("click",function(){if(!input)return;var d=btn.getAttribute("data-dollars");if(d==null||d==="")return;input.value=d;input.focus();if(card)card.scrollIntoView({behavior:"smooth",block:"start"});});});})();</script>`
     : `<p class="hint">Harness total appears after you pull from Firebase (or enter it below).</p>`;
   const cover = row.cover_photo_id
     ? `<img class="cover" src="/admin/collections/${row.id}/photos/${row.cover_photo_id}" alt="Cover" />`
@@ -1718,7 +1720,7 @@ app.get("/admin/collections/:id", async (c) => {
         <button type="submit">Save note</button>
       </form>
     </div>
-    <div class="card">
+    <div class="card" id="offer-card">
       <h2>Offer</h2>
       <p><strong>Their price:</strong> ${
         row.asking_cents != null
@@ -1734,7 +1736,7 @@ app.get("/admin/collections/:id", async (c) => {
          ${row.offer_expires_at ? " · expires " + escapeHtml(row.offer_expires_at) : ""}
          ${expired && row.offer_cents != null ? " · <strong>expired</strong>" : ""}</p>
       <form method="post" action="/admin/collections/${row.id}/offer">
-        <label>Offer amount (dollars)<input required name="offer" value="${row.offer_cents != null ? String(row.offer_cents / 100) : ""}" inputmode="decimal" /></label>
+        <label>Offer amount (dollars)<input id="offer-amount" required name="offer" value="${row.offer_cents != null ? String(row.offer_cents / 100) : ""}" inputmode="decimal" /></label>
         <button type="submit">Send offer email</button>
       </form>
       ${
