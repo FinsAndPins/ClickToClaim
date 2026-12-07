@@ -1,5 +1,12 @@
 # Intake lessons
 
+## 2026-12-06 Git push emptied app.ts after iCloud cp timeout
+
+- **Symptom:** Commit on `main` deleted all of `intake-cloud/src/app.ts` and `intake/src/app.ts` (6864 deletions).
+- **Cause:** Disk nearly full; `cp` from iCloud timed out into a sparse checkout, so git staged empty/truncated files; force-forward merged that to `main`. Live Workers were still fine (deployed earlier from a temp tree).
+- **Rule:** Before committing large Worker sources from iCloud, verify `wc -c` / file size on staged paths. Prefer patching inside a fresh git clone (not `cp` from iCloud into sparse checkout). If a bad empty push lands, restore files from the last good commit immediately.
+- **Where:** GitHub `main`; recovery commit restored both files + drop-off PayPal hide.
+
 ## 2026-12-06 CTM works, Continue to CTP shows Staff only / new_ctp.txt
 
 - **Symptom:** After Access login, Open CTM worked; “Continue to ClickToPrice (no match)” showed plain “Staff only. Sign in with Cloudflare Access.” and Chrome downloaded `new_ctp.txt`.
