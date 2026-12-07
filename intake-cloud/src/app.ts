@@ -3234,7 +3234,7 @@ app.get("/admin/collections/:id", async (c) => {
         <button type="button" class="helper-pick" data-dollars="${helpers.p60 / 100}" aria-label="Use 60 percent as offer amount"><span>60%</span>${escapeHtml(centsToDollars(helpers.p60))}</button>
       </div>
       <p class="hint">Tap 30–60% to fill Offer amount, then send the offer email.</p>
-      <script>(function(){var card=document.getElementById("offer-card");var input=document.getElementById("offer-amount");document.querySelectorAll(".helper-pick").forEach(function(btn){btn.addEventListener("click",function(){if(!input)return;var d=btn.getAttribute("data-dollars");if(d==null||d==="")return;input.value=d;input.focus();if(card)card.scrollIntoView({behavior:"smooth",block:"start"});});});})();</script>`
+      <script>(function(){document.querySelectorAll(".helper-pick").forEach(function(btn){btn.addEventListener("click",function(){var input=document.getElementById("offer-amount");var card=document.getElementById("offer-card");if(!input)return;var d=btn.getAttribute("data-dollars");if(d==null||d==="")return;input.value=d;input.focus();if(card)card.scrollIntoView({behavior:"smooth",block:"start"});});});})();</script>`
     : `<p class="hint">Harness total appears after you pull from Firebase (or enter it below).</p>`;
   const cover = row.cover_photo_id
     ? `<img class="cover" src="/admin/collections/${row.id}/photos/${row.cover_photo_id}" alt="Cover" />`
