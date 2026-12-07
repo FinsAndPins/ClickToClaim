@@ -6,15 +6,15 @@ export type ModerationResult =
 
 /**
  * Google SafeSearch thresholds for Disney pin boards.
- * POSSIBLE / LIKELY often false-positive on enamel, packaging glare, and cartoon
- * characters (2026-12-06: clean Disneyland D boards hit adult.LIKELY + racy.VERY_LIKELY).
- * Reject adult and racy only at VERY_LIKELY. Keep violence/medical at LIKELY+.
+ * Enamel / cartoon boards repeatedly false-positive on racy (even VERY_LIKELY) and
+ * adult LIKELY (2026-12-06 Disneyland D boards). Ignore racy entirely for intake.
+ * Reject adult only at VERY_LIKELY. Keep violence/medical at LIKELY+.
  * Spoof never rejects (not relevant for intake).
  */
 function googleCategoryFails(category: string, value: string): boolean {
   const v = value.toUpperCase();
-  if (category === "spoof") return false;
-  if (category === "racy" || category === "adult") return v === "VERY_LIKELY";
+  if (category === "spoof" || category === "racy") return false;
+  if (category === "adult") return v === "VERY_LIKELY";
   if (category === "violence" || category === "medical") {
     return v === "LIKELY" || v === "VERY_LIKELY";
   }
