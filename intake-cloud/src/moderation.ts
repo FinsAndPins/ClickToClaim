@@ -11,15 +11,16 @@ const VISION_MAX_EDGE = 1280;
 
 /**
  * Google SafeSearch thresholds for Disney pin boards.
- * POSSIBLE (and often racy LIKELY) false-positives on enamel, packaging glare,
- * and cartoon characters. Keep adult/violence strict at LIKELY+; racy only VERY_LIKELY.
+ * POSSIBLE / LIKELY often false-positive on enamel, packaging glare, and cartoon
+ * characters (2026-12-06: clean Disneyland D boards hit adult.LIKELY + racy.VERY_LIKELY).
+ * Reject adult and racy only at VERY_LIKELY. Keep violence/medical at LIKELY+.
  * Spoof never rejects (not relevant for intake).
  */
 function googleCategoryFails(category: string, value: string): boolean {
   const v = value.toUpperCase();
   if (category === "spoof") return false;
-  if (category === "racy") return v === "VERY_LIKELY";
-  if (category === "adult" || category === "violence" || category === "medical") {
+  if (category === "racy" || category === "adult") return v === "VERY_LIKELY";
+  if (category === "violence" || category === "medical") {
     return v === "LIKELY" || v === "VERY_LIKELY";
   }
   return v === "LIKELY" || v === "VERY_LIKELY";

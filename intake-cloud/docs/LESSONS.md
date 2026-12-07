@@ -1,5 +1,12 @@
 # Intake lessons
 
+## 2026-12-06 SafeSearch adult LIKELY false-positive on pin boards
+
+- **Symptom:** Clean Disneyland D character boards rejected with `safesearch.adult.LIKELY` + `racy.VERY_LIKELY`; photos deleted; pricing never queued.
+- **Cause:** Google SafeSearch misfires on cartoon enamel / skin-tone paint / glitter; our threshold treated `adult.LIKELY` as fail.
+- **Rule:** For intake pin boards, reject `adult` and `racy` only at `VERY_LIKELY`. Keep `violence` / `medical` at `LIKELY+`.
+- **Where:** `intake-cloud/src/moderation.ts` (and `intake/src/moderation.ts` for mac rollback Worker)
+
 ## 2026-12-06 Phase 2: sellmycollection → cloud Worker
 
 - **Symptom:** Needed real hostname for Lexi/users without losing non-cloud history.
