@@ -12,6 +12,9 @@ import {
   sellerPhotosRejectedEmail,
   finishIncompleteStaffEmail,
   pricingReadyStaffEmail,
+  submissionReceivedEmail,
+  dropoffContactStaffEmail,
+  type EmailAttachment,
 } from "./email";
 import { purgeAbandonedDraft } from "./progressive";
 import { centsToDollars, declinedWantedMore, offerHelpers, parseDollarsToCents, percentOfValue } from "./money";
@@ -42,7 +45,96 @@ import {
   type PhotoSourceUrl,
 } from "./cloud_price";
 import { buildZip, safeZipBaseName } from "./zip";
-import { folderNameFromSeller } from "./reencode";
+import { downscaleJpegForCloudRun, folderNameFromSeller } from "./reencode";
+
+const EMAIL_THUMB_MAX = 20;
+const EMAIL_THUMB_EDGE = 640;
+
+function formatOfferExpiry(iso: string | null | undefined): string {
+  if (!iso) return "7 days from the offer email";
+  try {
+    return new Date(iso).toLocaleDateString("en-US", {
+      timeZone: "America/New_York",
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function arrayBufferToBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+async function collectionPhotoThumbAttachments(
+  env: Bindings,
+  collectionId: string
+): Promise<EmailAttachment[]> {
+  const rows = await env.DB.prepare(
+    `SELECT id, r2_key, original_filename, content_type FROM photos WHERE collection_id = ? ORDER BY created_at LIMIT ?`
+  )
+    .bind(collectionId, EMAIL_THUMB_MAX)
+    .all<{ id: string; r2_key: string; original_filename: string | null; content_type: string | null }>();
+  const out: EmailAttachment[] = [];
+  for (const p of rows.results || []) {
+    try {
+      const obj = await env.BUCKET.get(p.r2_key);
+      if (!obj) continue;
+      const buf = await obj.arrayBuffer();
+      const thumb = await downscaleJpegForCloudRun(
+        buf,
+        p.content_type || "image/jpeg",
+        p.original_filename,
+        EMAIL_THUMB_EDGE,
+        72
+      );
+      if (!thumb.ok) continue;
+      const ab = thumb.bytes.buffer.slice(
+        thumb.bytes.byteOffset,
+        thumb.bytes.byteOffset + thumb.bytes.byteLength
+      ) as ArrayBuffer;
+      out.push({
+        filename: `board_${String(out.length + 1).padStart(2, "0")}.jpg`,
+        content: arrayBufferToBase64(ab),
+        content_type: "image/jpeg",
+      });
+    } catch {
+      /* skip one bad photo */
+    }
+  }
+  return out;
+}
+
+async function notifySellerSubmissionReceivedOnce(
+  env: Bindings,
+  collectionId: string,
+  sellerName: string,
+  sellerEmail: string
+): Promise<void> {
+  const already = await env.DB.prepare(
+    `SELECT id FROM events WHERE collection_id = ? AND type = 'submission_received_emailed' LIMIT 1`
+  )
+    .bind(collectionId)
+    .first();
+  if (already) return;
+  const attachments = await collectionPhotoThumbAttachments(env, collectionId);
+  const mail = submissionReceivedEmail({ sellerName, attachments });
+  mail.to = [sellerEmail];
+  const sent = await sendEmail(env, mail);
+  await logEvent(env.DB, collectionId, "system", "submission_received_emailed", {
+    sent,
+    thumb_count: attachments.length,
+  });
+}
 
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "image/heic", "image/heif"]);
 
@@ -206,11 +298,18 @@ async function finalizeEarlySubmission(
     });
   }
   const row = await env.DB.prepare(
-    `SELECT id, seller_name, status, mac_handoff_status FROM collections WHERE id = ?`
+    `SELECT id, seller_name, seller_email, status, mac_handoff_status FROM collections WHERE id = ?`
   )
     .bind(collectionId)
-    .first<{ id: string; seller_name: string; status: string; mac_handoff_status: string | null }>();
+    .first<{
+      id: string;
+      seller_name: string;
+      seller_email: string;
+      status: string;
+      mac_handoff_status: string | null;
+    }>();
   if (!row) return;
+  await notifySellerSubmissionReceivedOnce(env, row.id, row.seller_name, row.seller_email);
   const status = row.mac_handoff_status || "";
   // Non-cloud parity: Submit auto-starts Detect + price (staff only opens the harness).
   if (!status || status === "cloud_failed") {
@@ -463,6 +562,12 @@ async function processSubmissionBackground(
           async_moderation: true,
           has_seller_notes: Boolean(session.seller_notes),
         });
+        await notifySellerSubmissionReceivedOnce(
+          env,
+          collectionId,
+          session.seller_name,
+          session.seller_email
+        );
       }
       const row = await env.DB.prepare(
         `SELECT id, seller_name, status, mac_handoff_status FROM collections WHERE id = ?`
@@ -1483,15 +1588,16 @@ app.get("/", (c) => {
     <h1 class="welcome">Welcome to the website of Fins and Pins!</h1>
     <p class="welcome-next">The easiest way to sell your collection</p>
     <p class="lede">We pay reasonable prices for authentic Disney pins! Simply upload photos of the boards you want to sell and we’ll email you our best offer for everything in those photos within 24-48 business hours. Currently we only buy collections that ship within the United States, or that you drop off with us in person at a pin event in Florida. Thank you for your understanding</p>
-    <p class="steps-overview">Two steps. Photos first, then a short form while they upload.</p>
+    <p class="steps-overview">Two steps: Upload photos of your pins, then fill out the form.</p>
     <div class="card step-card" id="step1">
       <p class="step-kicker">Step 1 of 2</p>
       <h2>Upload board photos</h2>
       <ul class="legal">
-        <li>One board (or one clear group of pins) per photo.</li>
+        <li>One board (or one clear group of pins) per photo. About 50-80 pins per photo works best.</li>
         <li>Fill the frame with the pins. Straight-on is better than a steep angle.</li>
         <li>Use even light. Avoid heavy glare on cellophane if you can.</li>
         <li>Don’t include people, faces, hands, or anything that isn’t the pins.</li>
+        <li>Please don’t upload photos where if we zoomed in on the pins we wouldn’t be able to see what they are.</li>
       </ul>
       <p class="hint">Up to ${maxPhotos} photos. Ordinary phone photos are fine; no need to fuss over exact file size.</p>
       <div class="choose-wrap">
@@ -1504,7 +1610,7 @@ app.get("/", (c) => {
     <div class="card step-card is-locked" id="step2" aria-hidden="true">
       <p class="step-kicker">Step 2 of 2</p>
       <h2>Contact information</h2>
-      <p class="almost" id="almostDone" hidden>You’re almost done. Fill this in while your photos upload.</p>
+      <p class="almost" id="almostDone" hidden>You’re almost done! Fill out the following fields so we can get in touch with you when we finish evaluating your collection.</p>
       <form id="contactForm" novalidate>
         <fieldset class="contact-fields" id="contactFields">
           <label>Name (required)<input required type="text" name="seller_name" autocomplete="name" /></label>
@@ -1516,7 +1622,7 @@ app.get("/", (c) => {
           <label>Notes <span class="hint">(optional)</span>
             <textarea name="seller_notes" maxlength="2000" placeholder="AP / PP, duplicates (not pictured), anything not obvious in the photos"></textarea>
           </label>
-          <p class="hint">Please tell us anything that’s not obvious in the photos, for example AP / PP.</p>
+          <p class="hint">Please tell us anything that’s not obvious in the photos, for example AP / PP, or if the pins have any flaws we’d need to know about (wobbly posts, paint flaws, enamel flaws, etc.).</p>
           <label>Instagram <span class="hint">(optional)</span><input type="text" name="instagram" placeholder="@you" autocomplete="username" /></label>
           <fieldset class="delivery">
             <legend>How will you get the pins to us?</legend>
@@ -1524,6 +1630,7 @@ app.get("/", (c) => {
               <input required type="radio" name="delivery" value="ship_us" />
               <span>I will ship within the United States (USPS, UPS, or similar).</span>
             </label>
+            <p class="hint" style="margin:4px 0 10px 28px">We only purchase shipped collections with PayPal Goods and Services.</p>
             <p class="or-line">or</p>
             <label class="agree">
               <input required type="radio" name="delivery" value="dropoff_florida" />
@@ -2092,10 +2199,10 @@ app.get("/thanks", (c) => {
   return html(
     c.env,
     "Thanks",
-    `<h1>We have your photos</h1>
+    `<h1>Thank you for submitting your collection!</h1>
     <div class="card">
-      <p>Thanks for submitting your collection! We’ll email you our best offer to the address you submitted within 24 business hours.</p>
-      <p class="hint">We still run a quick automated safety check in the background. If a photo doesn’t pass, we’ll email you and those files are not kept. Use the link in the offer email to accept or decline.</p>
+      <p>We’ll email you our best offer to the address you submitted within 1-2 business days.</p>
+      <p class="hint">We still run a quick automated safety check in the background. If a photo doesn’t pass, we’ll email you and those files are not kept. Use the link in the offer email to accept or decline the offer.</p>
     </div>`
   );
 });
@@ -2914,28 +3021,52 @@ app.get("/o/:token", async (c) => {
   const token = row.offer_token!;
   const photos = await loadCollectionPhotos(c.env.DB, row.id);
   const photoBlock = offerPhotoGridHtml(token, photos);
+  const titleName = escapeHtml(row.seller_name);
+  const expiresLabel = escapeHtml(formatOfferExpiry(row.offer_expires_at));
   if (row.status === "declined") {
     return html(
       c.env,
       "Declined",
-      `<h1>Offer declined</h1><div class="card"><p>Thanks for letting us know. No pressure. We kept a record in case you want to talk later, but this link can’t accept anymore.</p></div>`
+      `<h1>${titleName} Collection Offer of ${escapeHtml(amount)} has already been declined</h1>
+      <div class="card"><p>You’ve already declined this offer. If you’ve changed your mind and would like to accept the offer, please reach out to
+      <a href="mailto:finsandpins@gmail.com">FinsAndPins@gmail.com</a> with the Name you submitted your collection under.</p></div>`
     );
   }
   if (row.status === "accepted" || row.status === "paid" || row.status === "waiting_for_package" || row.status === "received" || row.status === "done") {
-    const ship =
-      row.delivery_method === "dropoff_florida"
-        ? `<h2>Drop off</h2><p>You chose to drop off with Fins and Pins at a pin event in person in Florida. We'll coordinate the handoff after payment.</p>
-           <p class="hint">We pay via PayPal Goods &amp; Services after you accept.</p>`
-        : `<h2>Ship to</h2><p><strong>${escapeHtml(c.env.SHIP_TO_NAME)}</strong><br>${escapeHtml(c.env.SHIP_TO_ADDRESS).replace(/\n/g, "<br>")}</p>
-           <p class="hint">Please ship with USPS, UPS, or similar within the United States. We pay via PayPal Goods &amp; Services after you accept.</p>`;
+    if (row.delivery_method === "dropoff_florida") {
+      const contactFlash = c.req.query("contact") === "1"
+        ? `<div class="flash ok">Thanks! We’ll use that contact preference when we reach out.</div>`
+        : "";
+      return html(
+        c.env,
+        "Accepted",
+        `<h1>${titleName} Collection Offer of ${escapeHtml(amount)} Accepted!</h1>
+        <div class="card">
+          ${contactFlash}
+          <p>Thank you for accepting our offer to purchase your collection!
+          <a href="mailto:finsandpins@gmail.com">FinsAndPins@gmail.com</a> will email the address you received the offer to to discuss when we’re available for an in-person drop-off and payment methods, as that is what you selected as the delivery method.
+          If you prefer to be contacted via another communication method, please fill out the box below (ex Instagram DM, text message, etc.).</p>
+          <form method="post" action="/o/${encodeURIComponent(token)}/dropoff-contact" style="margin-top:14px">
+            <label>Preferred contact method <span class="hint">(optional)</span>
+              <textarea name="preferred_contact" maxlength="500" placeholder="Instagram DM, text message, etc."></textarea>
+            </label>
+            <button type="submit">Save preferred contact</button>
+          </form>
+          ${photoBlock}
+        </div>`
+      );
+    }
+    const paypalShown = escapeHtml(row.paypal_gs_email || row.seller_email);
     return html(
       c.env,
       "Accepted",
-      `<h1>You accepted</h1>
+      `<h1>${titleName} Collection Offer of ${escapeHtml(amount)} Accepted!</h1>
       <div class="card">
-        <p>Our offer for everything in the photos you uploaded:</p>
-        <div class="offer-amt">${escapeHtml(amount)}</div>
-        ${ship}
+        <p>Thank you for accepting our offer to purchase your collection! We will send ${escapeHtml(amount)} to ${paypalShown} via PayPal Goods and Services within 24 hours.
+        With Goods and Services payments, payouts are determined by PayPal, but usually depend on the purchase being delivered.
+        To ensure you’re paid out in a timely manner please ship the collection to ${escapeHtml(c.env.SHIP_TO_NAME)} ${escapeHtml(c.env.SHIP_TO_ADDRESS)} at your earliest convenience with USPS, UPS, or other major shipping companies.
+        If you have any questions or concerns please reach out to <a href="mailto:finsandpins@gmail.com">FinsAndPins@gmail.com</a>.
+        Thank you again for selling your collection to Fins And Pins!</p>
         ${photoBlock}
       </div>`
     );
@@ -2944,33 +3075,73 @@ app.get("/o/:token", async (c) => {
     return html(
       c.env,
       "Expired",
-      `<h1>This offer link has expired</h1>
-      <div class="card"><p>No pressure. If you’d still like to sell, email us and we can reissue the same offer without starting pricing over.</p></div>`
+      `<h1>${titleName} Collection Offer of ${escapeHtml(amount)} has already expired</h1>
+      <div class="card"><p>This offer link is no longer valid. Please either resubmit your collection for review or reach out to
+      <a href="mailto:finsandpins@gmail.com">FinsAndPins@gmail.com</a> with any questions.
+      Please note that if you choose to resubmit your collection, the offer price may have changed, as offers are based on the current market for each pin and Fins and Pins' current inventory.</p></div>`
     );
   }
+  const acceptControls =
+    row.delivery_method === "dropoff_florida"
+      ? `<p>Click the Accept button to accept the offer.</p>
+        <input type="hidden" name="paypal_gs_email" value="${escapeHtml(row.paypal_gs_email || row.seller_email)}" />
+        <button type="submit">Accept</button>`
+      : `<p>To accept the offer, please enter your PayPal email address and click the Accept button. Payment will be sent via PayPal Goods and Services with the shipping address attached. We only purchase shipped collections with PayPal Goods and Services.</p>
+        <label>PayPal Goods &amp; Services email<input required type="email" name="paypal_gs_email" value="${escapeHtml(row.paypal_gs_email || row.seller_email)}" autocomplete="email" /></label>
+        <button type="submit">Accept</button>`;
   return html(
     c.env,
-    "Your offer",
-    `<h1>Your offer</h1>
+    `${row.seller_name} Collection Offer`,
+    `<h1>${titleName} Collection Offer</h1>
     <div class="card">
-      <p>This is our best offer for <strong>everything in the photos you uploaded</strong>.</p>
-      <div class="offer-amt">${escapeHtml(amount)}</div>
-      ${photoBlock}
+      <p>Our offer for your uploaded photos is <strong>${escapeHtml(amount)}</strong>. This offer is valid until ${expiresLabel}.</p>
       <form method="post" action="/o/${encodeURIComponent(token)}/accept">
-        ${
-          row.delivery_method === "dropoff_florida"
-            ? `<input type="hidden" name="paypal_gs_email" value="${escapeHtml(row.paypal_gs_email || row.seller_email)}" />`
-            : `<label>PayPal Goods &amp; Services email<input required type="email" name="paypal_gs_email" value="${escapeHtml(row.paypal_gs_email || row.seller_email)}" autocomplete="email" /></label>
-        <p class="hint">We pay this address after you accept, before you ship.</p>`
-        }
-        <button type="submit">Accept</button>
+        ${acceptControls}
       </form>
       <form method="get" action="/o/${encodeURIComponent(token)}/decline" style="margin-top:12px">
         <button class="secondary" type="submit">Decline</button>
       </form>
-      <p class="hint">The link works until ${escapeHtml(row.offer_expires_at || "")}. You can reopen it until then. No reminders, no pressure.</p>
+      ${photoBlock}
     </div>`
   );
+});
+
+app.post("/o/:token/dropoff-contact", async (c) => {
+  const row = await c.env.DB.prepare(`SELECT * FROM collections WHERE offer_token = ?`)
+    .bind(c.req.param("token"))
+    .first<CollectionRow>();
+  if (!row || row.offer_cents == null) {
+    return html(c.env, "Offer", `<div class="flash err">This offer link isn’t valid.</div>`);
+  }
+  if (row.delivery_method !== "dropoff_florida" || row.status === "offer_sent" || row.status === "declined") {
+    return c.redirect(`/o/${encodeURIComponent(row.offer_token!)}`);
+  }
+  const form = await c.req.parseBody();
+  const preferred = String(form.preferred_contact || "").trim().slice(0, 500);
+  if (preferred) {
+    const noteLine = `Drop-off preferred contact: ${preferred}`;
+    const existing = (row.internal_note || "").trim();
+    const nextNote = existing.includes(noteLine)
+      ? existing
+      : existing
+        ? `${existing}\n${noteLine}`
+        : noteLine;
+    await c.env.DB.prepare(`UPDATE collections SET internal_note = ?, updated_at = ? WHERE id = ?`)
+      .bind(nextNote, nowIso(), row.id)
+      .run();
+    await logEvent(c.env.DB, row.id, row.seller_email, "dropoff_contact_pref", { preferred });
+    const mail = dropoffContactStaffEmail({
+      sellerName: row.seller_name,
+      sellerEmail: row.seller_email,
+      preferredContact: preferred,
+      offerLabel: centsToDollars(row.offer_cents),
+      adminLink: adminUrl(c.env, row.id),
+    });
+    mail.to = staffEmails(c.env);
+    const sent = await sendEmail(c.env, mail);
+    await logEvent(c.env.DB, row.id, "system", "dropoff_contact_emailed", { sent });
+  }
+  return c.redirect(`/o/${encodeURIComponent(row.offer_token!)}?contact=1`);
 });
 
 /** Seller photo bytes for an offer link (must match offer_token + collection). */
@@ -3025,25 +3196,28 @@ app.get("/o/:token/decline", async (c) => {
   const row = await c.env.DB.prepare(`SELECT * FROM collections WHERE offer_token = ?`)
     .bind(c.req.param("token"))
     .first<CollectionRow>();
-  if (!row) return html(c.env, "Offer", `<div class="flash err">Not found.</div>`);
+  if (!row || row.offer_cents == null) {
+    return html(c.env, "Offer", `<div class="flash err">Not found.</div>`);
+  }
+  const amount = centsToDollars(row.offer_cents);
   return html(
     c.env,
     "Decline",
-    `<h1>Decline this offer</h1>
+    `<h1>${escapeHtml(row.seller_name)} Collection Offer of ${escapeHtml(amount)} Declined</h1>
     <div class="card">
-      <p>Totally fine. If you want, tell us why (optional), and we won’t use it to negotiate.</p>
+      <p>No worries! If you’d feel comfortable sharing, please let us know why you chose to decline so we can take this into consideration in the future.</p>
       <form method="post" action="/o/${encodeURIComponent(row.offer_token!)}/decline">
         <label>Reason
           <select name="reason">
             <option value="">Prefer not to say</option>
-            <option value="price">The number wasn’t right</option>
+            <option value="price">The offer price wasn’t what I was hoping for.</option>
             <option value="sold_elsewhere">Sold elsewhere</option>
-            <option value="not_ready">Not ready to sell</option>
+            <option value="not_ready">Decided not to sell</option>
             <option value="shipping">Shipping</option>
             <option value="other">Other</option>
           </select>
         </label>
-        <label>If it was the price, what amount would have worked? <span class="hint">(optional)</span>
+        <label>If the price wasn’t what you’d hoped for, what amount would you have accepted? <span class="hint">(optional)</span>
           <input name="wanted" inputmode="decimal" placeholder="$" />
         </label>
         <label>Anything else? <span class="hint">(optional)</span>
@@ -3076,7 +3250,7 @@ app.post("/o/:token/decline", async (c) => {
   return html(
     c.env,
     "Declined",
-    `<h1>Thanks</h1><div class="card"><p>No pressure at all. We hope the pins find a good home.</p></div>`
+    `<h1>Thanks!</h1><div class="card"><p>No pressure at all! We hope the pins find a good home. Thank you for considering Fins and Pins!</p></div>`
   );
 });
 
@@ -3584,15 +3758,21 @@ app.post("/admin/collections/:id/offer", async (c) => {
   )
     .bind(cents, token, updated, expires, updated, row.id)
     .run();
+  const attachments = await collectionPhotoThumbAttachments(c.env, row.id);
   const mail = offerEmail({
     sellerName: row.seller_name,
     offerLabel: centsToDollars(cents),
     link: offerUrl(c.env, token),
     days,
+    attachments,
   });
   mail.to = [row.seller_email];
   const sent = await sendEmail(c.env, mail);
-  await logEvent(c.env.DB, row.id, staff.email, "offer_sent", { cents, sent });
+  await logEvent(c.env.DB, row.id, staff.email, "offer_sent", {
+    cents,
+    sent,
+    thumb_count: attachments.length,
+  });
   return c.redirect(`/admin/collections/${row.id}`);
 });
 
@@ -3612,15 +3792,20 @@ app.post("/admin/collections/:id/reissue", async (c) => {
   )
     .bind(token, updated, expires, updated, row.id)
     .run();
+  const attachments = await collectionPhotoThumbAttachments(c.env, row.id);
   const mail = offerEmail({
     sellerName: row.seller_name,
     offerLabel: centsToDollars(row.offer_cents),
     link: offerUrl(c.env, token),
     days,
+    attachments,
   });
   mail.to = [row.seller_email];
   const sent = await sendEmail(c.env, mail);
-  await logEvent(c.env.DB, row.id, staff.email, "offer_reissued", { sent });
+  await logEvent(c.env.DB, row.id, staff.email, "offer_reissued", {
+    sent,
+    thumb_count: attachments.length,
+  });
   return c.redirect(`/admin/collections/${row.id}`);
 });
 

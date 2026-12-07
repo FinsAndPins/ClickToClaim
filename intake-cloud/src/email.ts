@@ -1,9 +1,17 @@
 import type { Bindings } from "./types";
 
+export type EmailAttachment = {
+  filename: string;
+  content: string; // base64
+  content_type?: string;
+};
+
 export type OutboundEmail = {
   to: string[];
   subject: string;
   text: string;
+  html?: string;
+  attachments?: EmailAttachment[];
 };
 
 const NO_REPLY_LINE =
@@ -18,19 +26,28 @@ export async function sendEmail(
     return { sent: false, error: "RESEND_API_KEY missing (logged only)" };
   }
   const replyTo = (env.NOREPLY_EMAIL || "noreply@finsandpins.shop").trim();
+  const payload: Record<string, unknown> = {
+    from: `Sell My Collection <${env.FROM_EMAIL}>`,
+    reply_to: replyTo,
+    to: email.to,
+    subject: email.subject,
+    text: email.text,
+  };
+  if (email.html) payload.html = email.html;
+  if (email.attachments?.length) {
+    payload.attachments = email.attachments.map((a) => ({
+      filename: a.filename,
+      content: a.content,
+      content_type: a.content_type || "image/jpeg",
+    }));
+  }
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,
       "content-type": "application/json",
     },
-    body: JSON.stringify({
-      from: `Fins & Pins <${env.FROM_EMAIL}>`,
-      reply_to: replyTo,
-      to: email.to,
-      subject: email.subject,
-      text: email.text,
-    }),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) {
     const body = await res.text();
@@ -50,30 +67,85 @@ export function splitEmails(raw: string | undefined): string[] {
     .filter(Boolean);
 }
 
+function escapeEmailHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/** Seller: collection received (photos attached as thumbs when provided). */
+export function submissionReceivedEmail(opts: {
+  sellerName: string;
+  attachments?: EmailAttachment[];
+}): OutboundEmail {
+  const text = [
+    "Hello!",
+    "",
+    "Thank you for submitting your collection to Sell My Collection by Fins and Pins. We will review your submitted photos and give an estimate of what we could purchase this collection for to this same email address within 1-2 business days. If you agree to sell to us, there will be a link attached in the offer email with next steps so we can proceed with purchasing your collection.",
+    "",
+    "Thank you for considering selling your collection to Fins and Pins.",
+    "",
+    "Happy Pinning!",
+    "Sell My Collection",
+    "Fins And Pins",
+  ].join("\n");
+  const html = `<p>Hello!</p>
+<p>Thank you for submitting your collection to Sell My Collection by Fins and Pins. We will review your submitted photos and give an estimate of what we could purchase this collection for to this same email address within 1-2 business days. If you agree to sell to us, there will be a link attached in the offer email with next steps so we can proceed with purchasing your collection.</p>
+<p>Thank you for considering selling your collection to Fins and Pins.</p>
+<p>Happy Pinning!<br>Sell My Collection<br>Fins And Pins</p>`;
+  return {
+    to: [],
+    subject: "We received your collection submission",
+    text,
+    html,
+    attachments: opts.attachments,
+  };
+}
+
 export function offerEmail(opts: {
   sellerName: string;
   offerLabel: string;
   link: string;
   days: number;
+  attachments?: EmailAttachment[];
 }): OutboundEmail {
+  const name = opts.sellerName.trim() || "there";
+  const text = [
+    `Hello ${name},`,
+    "",
+    "Thank you for uploading your collection to Sell My Collection By Fins and Pins!",
+    "",
+    `After reviewing the photos you’ve submitted, we’d be looking at ${opts.offerLabel} for the lot.`,
+    "",
+    "If you’d like to accept the offer, view the offer details, or decline the offer you can click the link here:",
+    opts.link,
+    "",
+    "Thank you for considering selling your collection to Fins and Pins, and we look forward to hearing from you!",
+    "",
+    "If you have any questions, please do not respond to this email, as this inbox is not monitored. Instead, visit the link for offer details, or email FinsAndPins@gmail.com directly with any questions.",
+    "",
+    "Happy Pinning!",
+    "Sell My Collection",
+    "Fins And Pins",
+  ].join("\n");
+  const html = `<p>Hello ${escapeEmailHtml(name)},</p>
+<p>Thank you for uploading your collection to Sell My Collection By Fins and Pins!</p>
+<p>After reviewing the photos you’ve submitted, we’d be looking at <strong>${escapeEmailHtml(opts.offerLabel)}</strong> for the lot.</p>
+<p>If you’d like to accept the offer, view the offer details, or decline the offer, please
+<a href="${escapeEmailHtml(opts.link)}" style="display:inline-block;margin:8px 0;padding:12px 18px;background:#111;color:#fff;text-decoration:none;border-radius:8px;font-weight:700">View offer details</a>.</p>
+<p style="font-size:14px;color:#555">Or open this link: <a href="${escapeEmailHtml(opts.link)}">${escapeEmailHtml(opts.link)}</a></p>
+<p>Thank you for considering selling your collection to Fins and Pins, and we look forward to hearing from you!</p>
+<p>If you have any questions, please do not respond to this email, as this inbox is not monitored. Instead, visit the link for offer details, or email
+<a href="mailto:finsandpins@gmail.com">FinsAndPins@gmail.com</a> directly with any questions.</p>
+<p>Happy Pinning!<br>Sell My Collection<br>Fins And Pins</p>`;
   return {
     to: [],
-    subject: "Your Fins & Pins collection offer",
-    text: [
-      `Hi ${opts.sellerName},`,
-      "",
-      "Thank you for uploading photos of your collection.",
-      "",
-      `Our best offer for everything in the photos you uploaded is ${opts.offerLabel}.`,
-      "",
-      `Click the link to view the offer, and accept or decline it (link works for ${opts.days} days). There’s no pressure either way.`,
-      opts.link,
-      "",
-      "Please don’t reply to this email. This inbox isn’t monitored.",
-      "",
-      "Thank you,",
-      "Fins & Pins",
-    ].join("\n"),
+    subject: `Your collection offer: ${opts.offerLabel}`,
+    text,
+    html,
+    attachments: opts.attachments,
   };
 }
 
@@ -97,6 +169,28 @@ export function readyToPayEmail(opts: {
       `Collection: ${opts.collectionId}`,
       "",
       "Pay in PayPal (manual for v1), then mark Paid on the dashboard.",
+      opts.adminLink,
+    ].join("\n"),
+  };
+}
+
+export function dropoffContactStaffEmail(opts: {
+  sellerName: string;
+  sellerEmail: string;
+  preferredContact: string;
+  offerLabel: string;
+  adminLink: string;
+}): OutboundEmail {
+  return {
+    to: [],
+    subject: `Drop-off contact preference: ${opts.sellerName}`,
+    text: [
+      `${opts.sellerName} accepted a drop-off offer and shared a preferred contact method.`,
+      "",
+      `Offer: ${opts.offerLabel}`,
+      `Seller email: ${opts.sellerEmail}`,
+      `Preferred contact: ${opts.preferredContact}`,
+      "",
       opts.adminLink,
     ].join("\n"),
   };
