@@ -1,5 +1,12 @@
 # Intake lessons
 
+## 2026-12-08 CTM Our Pin shows, eBay listing pane blank
+
+- **Symptom:** Staff CTM on sellmycollection showed crop (“Our Pin”) but solid dark eBay pane (Olivia Hall, progress like 1/93 after matches).
+- **Cause:** Listing thumbs are hotlinked `https://i.ebayimg.com/...` while Our Pin is embedded `data:` JPEG. Third-party listing images can fail in mobile Safari / Access sessions; page still renders.
+- **Rule:** Rewrite eBay thumb URLs in harness HTML to `/admin/ebay-img?u=...` (staff Access same-origin proxy, ebayimg.com allowlist). Also keep CTM queue filter `&& p.thumb` on admin harness rewrite.
+- **Where:** `intake-cloud/src/cloud_price.ts` `rewriteEbayThumbUrls` / `rewriteCloudHarnessHtml`; `app.ts` `GET /admin/ebay-img`
+
 ## 2026-12-06 Git push emptied app.ts after iCloud cp timeout
 
 - **Symptom:** Commit on `main` deleted all of `intake-cloud/src/app.ts` and `intake/src/app.ts` (6864 deletions).

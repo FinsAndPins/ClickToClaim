@@ -329,6 +329,33 @@ export function rewriteEmbeddedUiDataCollab(html: string): string {
 }
 
 /**
+ * eBay listing thumbs are absolute i.ebayimg.com URLs. On iOS / Access sessions those
+ * third-party images can fail while Our Pin (data:) still shows. Proxy through /admin
+ * so CTM/CTP listing images are same-origin.
+ */
+export function rewriteEbayThumbUrls(html: string, proxyPath = "/admin/ebay-img"): string {
+  return html.replace(/https:\/\/(?:[a-z0-9.-]+\.)?ebayimg\.com\/[^"'\\\s<>]+/gi, (url) => {
+    if (url.includes(proxyPath)) return url;
+    return `${proxyPath}?u=${encodeURIComponent(url)}`;
+  });
+}
+
+/** Skip pins with no listing thumb so CTM does not show a blank eBay pane. */
+export function injectCtmThumbQueueFilter(html: string): string {
+  if (html.includes("&& p.thumb")) return html;
+  if (html.includes("const queue = PINS.filter(p => !SKIP_MS.includes(p.ms));")) {
+    return html.replace(
+      "const queue = PINS.filter(p => !SKIP_MS.includes(p.ms));",
+      "const queue = PINS.filter(p => !SKIP_MS.includes(p.ms) && p.thumb);"
+    );
+  }
+  return html.replace(
+    /const queue = PINS\.filter\(p => !SKIP_MS\.includes\(p\.ms\)\);/,
+    "const queue = PINS.filter(p => !SKIP_MS.includes(p.ms) && p.thumb);"
+  );
+}
+
+/**
  * Point Mac-shaped harness HTML at the Access-covered admin file proxy so CTM/CTP/assets
  * load same-origin under `/admin*` (Cloudflare Access already gates `/admin*`).
  * Do not use `/api/cloud/jobs/...` as the browser base: Access often does not cover that
@@ -356,6 +383,12 @@ export function rewriteCloudHarnessHtml(html: string, jobId: string): string {
   // Normalize any already-proxied job file roots (api or admin) to this job id under /admin.
   out = out.replace(/\/api\/cloud\/jobs\/[^/"']+\/file\//g, fileBase);
   out = out.replace(/\/admin\/cloud-jobs\/[^/"']+\/file\//g, fileBase);
+  out = rewriteEbayThumbUrls(out);
+  out = injectCtmThumbQueueFilter(out);
+  out = out.replace(
+    /<img id="thumb-img" alt="eBay listing">/g,
+    '<img id="thumb-img" alt="eBay listing" referrerpolicy="no-referrer" decoding="async">'
+  );
   out = rewriteEmbeddedUiDataCollab(out);
   return out;
 }

@@ -4267,6 +4267,42 @@ app.get("/admin/collections/:id/cloud-ctm", async (c) => {
 });
 
 /**
+ * Same-origin proxy for eBay listing thumbs used by CTM/CTP.
+ * Staff-only; allowlist ebayimg.com hosts only.
+ */
+app.get("/admin/ebay-img", async (c) => {
+  const staff = await requireStaff(c.env, c.req.raw);
+  if (staff instanceof Response) return staff;
+  const raw = String(c.req.query("u") || "").trim();
+  if (!raw) return c.text("Missing url", 400);
+  let target: URL;
+  try {
+    target = new URL(raw);
+  } catch {
+    return c.text("Invalid url", 400);
+  }
+  if (target.protocol !== "https:") return c.text("https only", 400);
+  const host = target.hostname.toLowerCase();
+  if (!(host === "ebayimg.com" || host.endsWith(".ebayimg.com"))) {
+    return c.text("Host not allowed", 400);
+  }
+  const upstream = await fetch(target.toString(), {
+    headers: {
+      Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+      "User-Agent":
+        "Mozilla/5.0 (compatible; FinsAndPinsIntake/1.0; +https://sellmycollection.finsandpins.shop)",
+    },
+  });
+  if (!upstream.ok) {
+    return c.text(`Upstream ${upstream.status}`, 502);
+  }
+  const headers = new Headers();
+  headers.set("content-type", upstream.headers.get("content-type") || "image/jpeg");
+  headers.set("cache-control", "private, max-age=86400");
+  return new Response(upstream.body, { status: 200, headers });
+});
+
+/**
  * Access-covered harness file proxy. Cloudflare Access on `/admin*` injects staff identity
  * here, so CTM → new_ctp.html and assets work after one Access login (unlike `/api/cloud/...`).
  */
