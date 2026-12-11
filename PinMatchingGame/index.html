@@ -4,7 +4,10 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/>
+<meta http-equiv="Pragma" content="no-cache"/>
 <title>Pin Matching Game</title>
+<!-- pmg-ui 20261211c heart-per-card + linear back -->
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;background:#111;color:#eee;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overscroll-behavior:none}
@@ -149,7 +152,8 @@ let username = localStorage.getItem(USER_KEY) || "";
 let safeUser = "";
 let player = null;
 let current = null;
-let historyStack = [];
+let navHistory = []; // item ids in the order the player actually saw them
+let navIndex = -1;
 let pricingSinceControl = 0;
 let needMatchControl = true;
 let needNoMatchControl = true;
@@ -397,13 +401,21 @@ async function refillPrefetch() {
     prefetching = false;
   }
 }
-function renderItem(item) {
-  // Reset hearts before swapping images so a prior ♥ never sticks visually.
+function showItem(item, mode) {
+  // mode: "forward" | "back"
   clearHeartUi();
   current = item;
   itemCache.set(item.id, item);
-  sessionSeen.add(item.id);
-  historyStack.push(item.id);
+  if (mode === "forward") {
+    if (navIndex < navHistory.length - 1) {
+      navHistory = navHistory.slice(0, navIndex + 1);
+    }
+    if (navHistory[navHistory.length - 1] !== item.id) {
+      navHistory.push(item.id);
+    }
+    navIndex = navHistory.length - 1;
+    sessionSeen.add(item.id);
+  }
   cropImg.src = item.crop_url || "";
   ebayImg.src = item.cand_thumb || "";
   const trust = player && player.trusted ? "trusted" : "practice";
@@ -411,39 +423,47 @@ function renderItem(item) {
   syncHeartButtons();
   show("play");
   refreshIsoChrome();
-  refillPrefetch();
+  if (mode === "forward") refillPrefetch();
+}
+function renderItem(item) {
+  showItem(item, "forward");
 }
 
 function isoLocalKey() {
   return "pmg_iso_" + (safeUser || "anon");
 }
 function isoSafeId(s) {
-  // Longer than safeKey(100): crop URLs share a long prefix and were colliding.
   return String(s || "").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 180);
 }
-function isoUrlHash(url) {
-  const u = String(url || "");
+function isoEntryIdForCard(side, item, imageUrl) {
+  // Per-card ids: heart state must not stick when the next card shares a URL prefix.
+  if (item && item.id) return isoSafeId(side + "_item_" + item.id);
+  const url = String(imageUrl || "");
+  const tail = url.split("/").pop() || url.slice(-48);
   let h = 2166136261;
-  for (let i = 0; i < u.length; i++) {
-    h ^= u.charCodeAt(i);
+  for (let i = 0; i < url.length; i++) {
+    h ^= url.charCodeAt(i);
     h = Math.imul(h, 16777619);
   }
-  return (h >>> 0).toString(16);
+  return isoSafeId(side + "_" + (h >>> 0).toString(16) + "_" + tail);
 }
-function isoEntryId(side, imageUrl) {
+function findIsoKey(side, item, imageUrl) {
   const url = String(imageUrl || "");
-  // Hash full URL + keep filename tail so ids stay unique across a collection.
-  const tail = url.split("/").pop() || url.slice(-48);
-  return isoSafeId(side + "_" + isoUrlHash(url) + "_" + tail);
+  let found = null;
+  Object.keys(isoMap || {}).forEach(function(k) {
+    const e = isoMap[k];
+    if (!e || e.side !== side) return;
+    if (item && item.id && e.pmg_item_id === item.id) found = k;
+    else if (!found && url && e.image_url === url) found = k;
+  });
+  return found;
 }
-function isImageInIso(side, imageUrl) {
-  const url = String(imageUrl || "");
-  if (!url) return false;
-  const id = isoEntryId(side, url);
-  if (isoMap[id]) return true;
+function isSideHearted(side) {
+  // Heart is on only for THIS card, never because another our-pin was hearted.
+  if (!current || !current.id) return false;
   return Object.keys(isoMap || {}).some(function(k) {
     const e = isoMap[k];
-    return !!(e && e.side === side && e.image_url === url);
+    return !!(e && e.side === side && e.pmg_item_id === current.id);
   });
 }
 function clearHeartUi() {
@@ -471,8 +491,8 @@ function syncHeartButtons() {
     clearHeartUi();
     return;
   }
-  const cropOn = isImageInIso("our", current.crop_url);
-  const ebayOn = isImageInIso("ebay", current.cand_thumb || current.cand_url);
+  const cropOn = isSideHearted("our");
+  const ebayOn = isSideHearted("ebay");
   heartCrop.classList.toggle("on", cropOn);
   heartEbay.classList.toggle("on", ebayOn);
   heartCrop.textContent = cropOn ? "♥" : "♡";
@@ -523,13 +543,8 @@ async function toggleIso(side) {
     toast("No image to save");
     return;
   }
-  // Prefer exact image_url match so old truncated ids still unheart correctly.
-  let id = null;
-  Object.keys(isoMap || {}).forEach(function(k) {
-    const e = isoMap[k];
-    if (e && e.side === side && e.image_url === imageUrl) id = k;
-  });
-  if (!id) id = isoEntryId(side, imageUrl);
+  let id = findIsoKey(side, current, imageUrl);
+  if (!id) id = isoEntryIdForCard(side, current, imageUrl);
   isoBusy = true;
   try {
     if (isoMap[id]) {
@@ -1064,18 +1079,18 @@ async function cast(action) {
   }
 }
 async function goBack() {
-  if (historyStack.length < 2) return;
-  historyStack.pop();
-  const prevId = historyStack[historyStack.length - 1];
+  if (navIndex < 1) return;
+  navIndex -= 1;
+  const prevId = navHistory[navIndex];
   let item = itemCache.get(prevId);
   if (!item) item = await fbGet(ROOT + "/items/" + prevId);
-  if (!item) return;
-  clearHeartUi();
-  current = item;
-  itemCache.set(item.id, item);
-  cropImg.src = item.crop_url || "";
-  ebayImg.src = item.cand_thumb || "";
-  syncHeartButtons();
+  if (!item) {
+    // Skip missing entries instead of jumping randomly.
+    if (navIndex >= 1) return goBack();
+    navIndex = Math.max(0, navIndex);
+    return;
+  }
+  showItem(item, "back");
   toast("Back");
 }
 async function hasLeaderboardData() {
@@ -1155,7 +1170,8 @@ function switchUser() {
   safeUser = "";
   player = null;
   current = null;
-  historyStack = [];
+  navHistory = [];
+  navIndex = -1;
   sessionSeen = new Set();
   prefetchQueue = [];
   itemCache = new Map();
