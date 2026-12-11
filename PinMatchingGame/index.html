@@ -7,7 +7,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/>
 <meta http-equiv="Pragma" content="no-cache"/>
 <title>Pin Matching Game</title>
-<!-- pmg-ui 20261211d iso photos-only + back keeps broken crops -->
+<!-- pmg-ui 20261211e back img-error race + consensus accuracy -->
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;background:#111;color:#eee;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overscroll-behavior:none}
@@ -153,6 +153,7 @@ let current = null;
 let navHistory = []; // item ids in the order the player actually saw them (full session, not just 1)
 let navIndex = -1;
 let viewingHistory = false; // true while showing a Back target; do not auto-skip broken crops
+let cropLoadGen = 0; // ignore stale <img> error events from the previous card
 let pricingSinceControl = 0;
 let needMatchControl = true;
 let needNoMatchControl = true;
@@ -190,7 +191,12 @@ const isoBusyEl = document.getElementById("isoBusy");
 if (username) userIn.value = username;
 
 cropImg.addEventListener("error", function() {
-  if (!current || skippingBroken) return;
+  // Safari often fires error for the *previous* src when we swap cards. Ignore stale events.
+  const gen = Number(cropImg.dataset.loadGen || 0);
+  if (!current || skippingBroken || gen !== cropLoadGen) return;
+  const expected = String(current.crop_url || "");
+  if (!expected) return;
+  if (String(cropImg.getAttribute("src") || "") !== expected) return;
   // On Back, keep the prior card even if Our-pin crop 404s (eBay side may still be fine).
   if (viewingHistory) {
     toast("Missing pin photo");
@@ -263,6 +269,8 @@ async function ensurePlayer() {
       control_correct: 0,
       control_total: 0,
       pricing_votes: 0,
+      consensus_correct: 0,
+      consensus_total: 0,
       trusted: false,
       created_at: new Date().toISOString()
     };
@@ -421,8 +429,15 @@ function showItem(item, mode) {
     navIndex = navHistory.length - 1;
     sessionSeen.add(item.id);
   }
-  cropImg.src = item.crop_url || "";
-  ebayImg.src = item.cand_thumb || "";
+  cropLoadGen += 1;
+  cropImg.dataset.loadGen = String(cropLoadGen);
+  const cropUrl = item.crop_url || "";
+  const ebayUrl = item.cand_thumb || "";
+  // Clear first so a cancelled prior request cannot look like this card failed.
+  cropImg.removeAttribute("src");
+  ebayImg.removeAttribute("src");
+  if (cropUrl) cropImg.src = cropUrl;
+  if (ebayUrl) ebayImg.src = ebayUrl;
   const trust = player && player.trusted ? "trusted" : "practice";
   hdrMeta.textContent = username + " · " + trust;
   syncHeartButtons();
@@ -956,6 +971,38 @@ async function enqueueNextCandidate(item) {
   await fbPut(ROOT + "/items/" + id, next);
   await fbPatch(ROOT + "/open_pricing/" + item.collection, {[id]: true});
 }
+async function scoreConsensusVoters(item, consensusAction) {
+  // Once a priority pin is confirmed, score each voter's Match/No Match against that result.
+  const votes = (item && item.votes) || {};
+  const uids = Object.keys(votes);
+  for (let i = 0; i < uids.length; i++) {
+    const uid = uids[i];
+    const v = votes[uid];
+    if (!v || v.scored_consensus) continue;
+    if (v.action !== "match" && v.action !== "no_match" && v.action !== "not_a_pin") continue;
+    const correct = v.action === consensusAction;
+    try {
+      await fbPatch(ROOT + "/items/" + item.id + "/votes/" + uid, {
+        scored_consensus: true,
+        consensus_action: consensusAction,
+        consensus_correct: correct
+      });
+      const p = (await fbGet(ROOT + "/players/" + uid)) || {username: uid};
+      const total = Number(p.consensus_total || 0) + 1;
+      const ok = Number(p.consensus_correct || 0) + (correct ? 1 : 0);
+      await fbPatch(ROOT + "/players/" + uid, {
+        consensus_total: total,
+        consensus_correct: ok
+      });
+      if (uid === safeUser && player) {
+        player.consensus_total = total;
+        player.consensus_correct = ok;
+      }
+    } catch (e) {
+      console.warn("consensus score failed", uid, e);
+    }
+  }
+}
 async function closeItem(item, action, reason) {
   // Durable backlog stays open forever for other users; never write harness.
   if (isBacklogItem(item)) {
@@ -979,6 +1026,8 @@ async function closeItem(item, action, reason) {
     await fbPut(ROOT + "/open_control/" + item.id, null);
   }
   if (item.kind === "pricing" && reason === "consensus") {
+    const fresh = (await fbGet(ROOT + "/items/" + item.id)) || item;
+    await scoreConsensusVoters(fresh, action);
     await writeHarness(item, action);
     if (action === "no_match") await enqueueNextCandidate(item);
   }
@@ -1121,13 +1170,19 @@ async function renderLeaderboard() {
     const p = players[id] || {};
     const total = Number(p.control_total || 0);
     const correct = Number(p.control_correct || 0);
+    const cTot = Number(p.consensus_total || 0);
+    const cOk = Number(p.consensus_correct || 0);
     return {
       id: id,
       username: p.username || id,
       total: total,
       correct: correct,
       score: wilsonLower(correct, total),
-      acc: total ? correct / total : 0
+      acc: total ? correct / total : 0,
+      consensusTotal: cTot,
+      consensusAcc: cTot ? cOk / cTot : 0,
+      pricingVotes: Number(p.pricing_votes || 0),
+      backlogVotes: Number(p.backlog_votes || 0)
     };
   }).filter(function(r) { return r.total >= MIN_CONTROLS; })
     .sort(function(a, b) { return b.score - a.score || b.total - a.total; });
@@ -1137,13 +1192,18 @@ async function renderLeaderboard() {
     refreshLeaderboardButtons();
     return;
   }
-  let html = "<table><thead><tr><th>#</th><th>Player</th><th>Accuracy</th></tr></thead><tbody>";
+  let html = "<table><thead><tr><th>#</th><th>Player</th><th>Controls</th><th>Confirmed</th></tr></thead><tbody>";
   rows.forEach(function(r, i) {
     const you = r.id === safeUser;
     const label = you ? ("You (" + r.username + ")") : ("Player " + (i + 1));
-    html += '<tr class="' + (you ? "you" : "") + '"><td>' + (i + 1) + "</td><td>" + label + "</td><td>" + Math.round(r.acc * 100) + "%</td></tr>";
+    const conf = r.consensusTotal
+      ? (Math.round(r.consensusAcc * 100) + "% (" + r.consensusTotal + ")")
+      : "n/a";
+    html += '<tr class="' + (you ? "you" : "") + '"><td>' + (i + 1) + "</td><td>" + label +
+      "</td><td>" + Math.round(r.acc * 100) + "%</td><td>" + conf + "</td></tr>";
   });
   html += "</tbody></table>";
+  html += '<p style="margin-top:12px;color:#888;font-size:12px;line-height:1.4">Controls: known-answer checks for trust. Confirmed: your Match/No Match vs the group decision after 3 trusted votes agree. Unconfirmed pricing votes are not scored yet.</p>';
   if (safeUser && player && Number(player.control_total || 0) < MIN_CONTROLS) {
     const t = Number(player.control_total || 0);
     const c = Number(player.control_correct || 0);
@@ -1176,6 +1236,7 @@ function switchUser() {
   navHistory = [];
   navIndex = -1;
   viewingHistory = false;
+  cropLoadGen = 0;
   sessionSeen = new Set();
   prefetchQueue = [];
   itemCache = new Map();
