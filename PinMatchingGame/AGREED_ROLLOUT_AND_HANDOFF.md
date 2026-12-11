@@ -46,6 +46,16 @@ PMG must not break the CTR front door. The front door agent must not rewrite PMG
 - Trust: enough control answers at ≥ ~80% accuracy.
 - **3 agreeing trusted votes** → pair is resolved, **removed from priority queue**, and the decision is **written to the pricing harness** (`pin_pricing_tests/...`), same class of outcome as Lexi tapping CTM.
 - If many participants never reach 3-agree → escalate path (no clean consensus write).
+- **Confirmed accuracy:** when that consensus lands, each voter who said Match / No Match / Not a pin is scored against the group decision (`consensus_correct` / `consensus_total`). Unconfirmed pricing votes are counted (`pricing_votes`) but do not change accuracy yet.
+
+### Vote counters (what the names mean)
+
+| Field | Meaning |
+|---|---|
+| `control_*` | Known-answer checks. Builds trust + Controls column on the leaderboard. |
+| `pricing_votes` | How many **priority** (needs-matching) pins you voted on. Not accuracy until consensus. |
+| `consensus_*` | Accuracy on priority pins **after** 3 trusted votes agree. Updates over time as others confirm your earlier votes. |
+| `backlog_votes` / `backlog_*` | Votes on the durable practice lane. Can score immediately when the pair has a known answer; does not change pricing. |
 
 ### Durable backlog (your “put it back for the game later”)
 
