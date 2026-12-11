@@ -6,6 +6,10 @@ Live: `https://finsandpins.github.io/ClickToClaim/PinMatchingGame/`
 
 **Agreed design + rollout / agent handoff:** [`AGREED_ROLLOUT_AND_HANDOFF.md`](./AGREED_ROLLOUT_AND_HANDOFF.md)
 
+## ISO list (discovery)
+
+While matching, tap **♡** on **Our pin** or **eBay** to save that image to your personal ISO list (Firebase `players/<user>/iso` + localStorage). Open **ISO** to review, remove, or **Download ISO board** (CTR-style virtual board JPEG). Does not change Match/No Match consensus.
+
 ## Queue lanes
 
 1. **Controls** (injected): known answers for trust calibration.

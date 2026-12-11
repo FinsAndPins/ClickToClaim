@@ -26,8 +26,34 @@ h1{font-size:28px;font-weight:800;letter-spacing:-.02em}
 .pane{flex:1;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;background:#151515}
 .pane+.pane{border-left:2px solid #333}
 .pane img{width:100%;height:100%;object-fit:contain;background:#0d0d0d}
+.heart{
+  position:absolute;top:10px;right:10px;z-index:4;width:44px;height:44px;border-radius:22px;
+  border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.45);color:#ff6b8a;
+  font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center;
+  cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent
+}
+.heart.on{background:rgba(180,20,60,.85);color:#fff;border-color:#ff8aa6}
+.heart:disabled{opacity:.4}
+.pane-label{position:absolute;top:12px;left:10px;z-index:3;font-size:11px;font-weight:700;color:#bbb;background:rgba(0,0,0,.45);padding:4px 8px;border-radius:8px}
 #busy{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.35);z-index:5;font-weight:700}
 #busy.on{display:flex}
+#isoFab{position:fixed;right:14px;bottom:188px;z-index:40;border:0;border-radius:22px;padding:10px 14px;font-weight:800;font-size:13px;background:#2a1a28;color:#ff8aa6;box-shadow:0 4px 16px rgba(0,0,0,.4);display:none;touch-action:manipulation}
+#isoFab.on{display:block}
+#iso{
+  display:none;position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:90;padding:20px 14px;padding-bottom:calc(20px + env(safe-area-inset-bottom,0));
+  overflow:auto
+}
+#iso.on{display:block}
+#iso h2{font-size:20px;margin-bottom:6px}
+#iso .sub{margin-bottom:14px}
+#isoGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;margin:14px 0 18px}
+.isoCard{background:#1a1a1a;border:1px solid #333;border-radius:10px;overflow:hidden;position:relative}
+.isoCard img{width:100%;aspect-ratio:1;object-fit:contain;background:#0d0d0d;display:block}
+.isoCard .meta{padding:6px 8px;font-size:11px;color:#bbb;line-height:1.25;min-height:38px}
+.isoCard .rm{position:absolute;top:6px;right:6px;border:0;border-radius:12px;width:28px;height:28px;background:rgba(0,0,0,.65);color:#fff;font-weight:800;cursor:pointer}
+#isoActions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#isoBusy{display:none;margin-top:10px;color:#aaa;font-size:13px}
+#isoBusy.on{display:block}
 #btnArea{display:flex;height:168px;flex-shrink:0}
 .col{flex:1;display:flex;flex-direction:column}
 .rail{flex:1;border:none;font-size:14px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.15;padding:0 6px;touch-action:manipulation}
@@ -48,14 +74,15 @@ h1{font-size:28px;font-weight:800;letter-spacing:-.02em}
 <body>
 <div id="gate" class="view on">
   <h1>Pin Matching Game</h1>
-  <p class="sub">Compare the two photos. Match, No Match, Not a pin, or Skip. Username keeps your score.</p>
+  <p class="sub">Compare the two photos. Match, No Match, Not a pin, or Skip. Heart either pin to save it to your ISO list and build a virtual board.</p>
   <input id="userIn" maxlength="30" placeholder="Username" autocomplete="username" enterkeyhint="go"/>
   <button class="btn primary" id="startBtn" type="button">Play</button>
   <button class="btn ghost" id="lb1" type="button" hidden>Leaderboard</button>
 </div>
 <div id="done" class="view">
   <h1>You are caught up</h1>
-  <p class="sub">Check back later for more pins.</p>
+  <p class="sub">Check back later for more pins. You can still open your ISO list and download a virtual board.</p>
+  <button class="btn ghost" id="isoDoneBtn" type="button">My ISO</button>
   <button class="btn ghost" id="lb2" type="button" hidden>Leaderboard</button>
   <button class="btn ghost" id="retryBtn" type="button">Try again</button>
 </div>
@@ -63,14 +90,24 @@ h1{font-size:28px;font-weight:800;letter-spacing:-.02em}
   <div id="hdr">
     <div class="title">Pin Matching Game</div>
     <div class="meta" id="hdrMeta"></div>
+    <button class="btn ghost" id="isoHdrBtn" type="button">ISO</button>
     <button class="btn ghost" id="switchUserBtn" type="button">Switch</button>
     <button class="btn ghost" id="lb3" type="button" hidden>Leaderboard</button>
   </div>
   <div id="photos">
-    <div class="pane"><img id="cropImg" alt="Pin"/></div>
-    <div class="pane"><img id="ebayImg" alt="Candidate"/></div>
+    <div class="pane">
+      <div class="pane-label">Our pin</div>
+      <img id="cropImg" alt="Pin"/>
+      <button class="heart" id="heartCrop" type="button" aria-label="Add our pin to ISO" title="Add to ISO">♡</button>
+    </div>
+    <div class="pane">
+      <div class="pane-label">eBay</div>
+      <img id="ebayImg" alt="Candidate"/>
+      <button class="heart" id="heartEbay" type="button" aria-label="Add eBay pin to ISO" title="Add to ISO">♡</button>
+    </div>
     <div id="busy">Saving...</div>
   </div>
+  <button id="isoFab" type="button">ISO · 0</button>
   <div id="btnArea">
     <div class="col">
       <button class="rail" id="btnBack" type="button">Back</button>
@@ -88,6 +125,16 @@ h1{font-size:28px;font-weight:800;letter-spacing:-.02em}
   <h2>Accuracy leaderboard</h2>
   <div id="lbBody">Loading...</div>
   <button class="btn ghost" id="lbClose" type="button" style="margin-top:16px">Close</button>
+</div>
+<div id="iso">
+  <h2>Your ISO list</h2>
+  <p class="sub">Pins you hearted while matching. Remove any you do not want, then download a virtual board photo (CTR-style).</p>
+  <div id="isoGrid"></div>
+  <div id="isoActions">
+    <button class="btn primary" id="isoBoardBtn" type="button">Download ISO board</button>
+    <button class="btn ghost" id="isoClose" type="button">Back</button>
+  </div>
+  <div id="isoBusy">Building board…</div>
 </div>
 <script>
 const DB = "https://fins-and-pins-click-to-claim-default-rtdb.firebaseio.com";
@@ -116,6 +163,11 @@ const OPEN_ID_TTL_MS = 15000;
 const PREFETCH_TARGET = 3;
 let availableCropCollections = null; // null = unknown; []/list after meta load
 let skippingBroken = false;
+let isoMap = {}; // id -> entry
+let isoBusy = false;
+const VB_BOARD_BG = "#2a2118";
+const VB_EXPORT_BOARD_W = 1600;
+const VB_EXPORT_MAX_PER_PAGE = 36;
 
 const userIn = document.getElementById("userIn");
 const hdrMeta = document.getElementById("hdrMeta");
@@ -125,6 +177,13 @@ const busyEl = document.getElementById("busy");
 const toastEl = document.getElementById("toast");
 const lbEl = document.getElementById("lb");
 const lbBody = document.getElementById("lbBody");
+const heartCrop = document.getElementById("heartCrop");
+const heartEbay = document.getElementById("heartEbay");
+const isoEl = document.getElementById("iso");
+const isoGrid = document.getElementById("isoGrid");
+const isoFab = document.getElementById("isoFab");
+const isoHdrBtn = document.getElementById("isoHdrBtn");
+const isoBusyEl = document.getElementById("isoBusy");
 if (username) userIn.value = username;
 
 cropImg.addEventListener("error", function() {
@@ -347,8 +406,377 @@ function renderItem(item) {
   ebayImg.src = item.cand_thumb || "";
   const trust = player && player.trusted ? "trusted" : "practice";
   hdrMeta.textContent = username + " · " + trust;
+  syncHeartButtons();
   show("play");
+  refreshIsoChrome();
   refillPrefetch();
+}
+
+function isoLocalKey() {
+  return "pmg_iso_" + (safeUser || "anon");
+}
+function isoEntryId(side, imageUrl) {
+  return safeKey(side + "__" + String(imageUrl || "").slice(0, 160));
+}
+function isoCount() {
+  return Object.keys(isoMap || {}).length;
+}
+function refreshIsoChrome() {
+  const n = isoCount();
+  const label = "ISO" + (n ? " · " + n : "");
+  if (isoHdrBtn) isoHdrBtn.textContent = label;
+  if (isoFab) {
+    isoFab.textContent = label;
+    isoFab.classList.toggle("on", !!safeUser && n > 0);
+  }
+  const doneBtn = document.getElementById("isoDoneBtn");
+  if (doneBtn) doneBtn.hidden = !safeUser;
+}
+function syncHeartButtons() {
+  if (!current) {
+    heartCrop.classList.remove("on");
+    heartEbay.classList.remove("on");
+    heartCrop.textContent = "♡";
+    heartEbay.textContent = "♡";
+    return;
+  }
+  const cropId = isoEntryId("our", current.crop_url);
+  const ebayId = isoEntryId("ebay", current.cand_thumb || current.cand_url);
+  const cropOn = !!(isoMap[cropId]);
+  const ebayOn = !!(isoMap[ebayId]);
+  heartCrop.classList.toggle("on", cropOn);
+  heartEbay.classList.toggle("on", ebayOn);
+  heartCrop.textContent = cropOn ? "♥" : "♡";
+  heartEbay.textContent = ebayOn ? "♥" : "♡";
+  heartCrop.disabled = !current.crop_url;
+  heartEbay.disabled = !(current.cand_thumb || current.cand_url);
+}
+function persistIsoLocal() {
+  try {
+    localStorage.setItem(isoLocalKey(), JSON.stringify(isoMap || {}));
+  } catch (e) {}
+}
+async function loadIsoList() {
+  isoMap = {};
+  if (!safeUser) {
+    refreshIsoChrome();
+    return;
+  }
+  try {
+    const local = JSON.parse(localStorage.getItem(isoLocalKey()) || "{}");
+    if (local && typeof local === "object") isoMap = local;
+  } catch (e) {}
+  try {
+    const remote = (await fbGet(ROOT + "/players/" + safeUser + "/iso")) || {};
+    if (remote && typeof remote === "object") {
+      Object.keys(remote).forEach(function(id) {
+        if (remote[id]) isoMap[id] = remote[id];
+      });
+    }
+  } catch (e) {
+    console.warn("iso load failed", e);
+  }
+  persistIsoLocal();
+  refreshIsoChrome();
+  syncHeartButtons();
+}
+async function toggleIso(side) {
+  if (!safeUser || !current || isoBusy) {
+    if (!safeUser) toast("Enter a username first");
+    return;
+  }
+  const imageUrl = side === "our" ? (current.crop_url || "") : (current.cand_thumb || "");
+  const title = side === "our"
+    ? ("Our pin " + (current.pin_key || current.id || ""))
+    : (current.cand_title || "eBay listing");
+  const sourceUrl = side === "our" ? (current.crop_url || "") : (current.cand_url || current.cand_thumb || "");
+  if (!imageUrl) {
+    toast("No image to save");
+    return;
+  }
+  const id = isoEntryId(side, imageUrl);
+  isoBusy = true;
+  try {
+    if (isoMap[id]) {
+      delete isoMap[id];
+      await fbPut(ROOT + "/players/" + safeUser + "/iso/" + id, null);
+      toast("Removed from ISO");
+    } else {
+      const entry = {
+        id: id,
+        side: side,
+        image_url: imageUrl,
+        title: title,
+        source_url: sourceUrl,
+        cand_item_id: current.cand_item_id || "",
+        pin_key: current.pin_key || "",
+        collection: current.collection || "",
+        pmg_item_id: current.id || "",
+        at: new Date().toISOString()
+      };
+      isoMap[id] = entry;
+      await fbPut(ROOT + "/players/" + safeUser + "/iso/" + id, entry);
+      toast(side === "our" ? "Saved our pin to ISO" : "Saved eBay pin to ISO");
+    }
+    persistIsoLocal();
+    syncHeartButtons();
+    refreshIsoChrome();
+    if (isoEl.classList.contains("on")) renderIsoPanel();
+  } catch (e) {
+    console.warn(e);
+    toast("Could not update ISO");
+  } finally {
+    isoBusy = false;
+  }
+}
+function renderIsoPanel() {
+  const ids = Object.keys(isoMap || {}).sort(function(a, b) {
+    return String((isoMap[b] && isoMap[b].at) || "").localeCompare(String((isoMap[a] && isoMap[a].at) || ""));
+  });
+  if (!ids.length) {
+    isoGrid.innerHTML = '<p class="sub">No ISO pins yet. Tap ♡ on either photo while playing.</p>';
+    return;
+  }
+  let html = "";
+  ids.forEach(function(id) {
+    const e = isoMap[id] || {};
+    const label = (e.side === "our" ? "Our pin" : "eBay") + (e.title ? ": " + String(e.title).slice(0, 48) : "");
+    html += '<div class="isoCard" data-id="' + id.replace(/"/g, "") + '">' +
+      '<button class="rm" type="button" aria-label="Remove">×</button>' +
+      '<img src="' + String(e.image_url || "").replace(/"/g, "&quot;") + '" alt="ISO pin"/>' +
+      '<div class="meta">' + label.replace(/</g, "&lt;") + "</div></div>";
+  });
+  isoGrid.innerHTML = html;
+}
+function openIsoPanel() {
+  if (!safeUser) {
+    toast("Enter a username first");
+    return;
+  }
+  renderIsoPanel();
+  isoEl.classList.add("on");
+}
+function closeIsoPanel() {
+  isoEl.classList.remove("on");
+}
+async function removeIsoId(id) {
+  if (!safeUser || !id || !isoMap[id]) return;
+  delete isoMap[id];
+  persistIsoLocal();
+  try {
+    await fbPut(ROOT + "/players/" + safeUser + "/iso/" + id, null);
+  } catch (e) {
+    console.warn(e);
+  }
+  refreshIsoChrome();
+  syncHeartButtons();
+  renderIsoPanel();
+  toast("Removed");
+}
+
+function vbMulberry32(seed) {
+  let t = seed >>> 0;
+  return function() {
+    t += 0x6D2B79F5;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function fillVbBoardBackground(ctx, w, h) {
+  ctx.fillStyle = VB_BOARD_BG;
+  ctx.fillRect(0, 0, w, h);
+  const g = ctx.createRadialGradient(w * 0.5, h * 0.45, Math.min(w, h) * 0.15, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+  g.addColorStop(0, "rgba(255,255,255,0.06)");
+  g.addColorStop(1, "rgba(0,0,0,0.22)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  const rand = vbMulberry32(20261211 ^ (w * 17 + h));
+  ctx.fillStyle = "rgba(255,255,255,0.045)";
+  for (let i = 0; i < 900; i++) {
+    ctx.fillRect(rand() * w, rand() * h, 1 + rand() * 2.2, 1 + rand() * 2.2);
+  }
+}
+function loadImageCors(url) {
+  return new Promise(function(resolve, reject) {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = function() { resolve(img); };
+    img.onerror = function() { reject(new Error("image load failed")); };
+    img.src = url;
+  });
+}
+function corsProxyUrl(url) {
+  // eBay thumbs often block canvas export; weserv is used only at download time.
+  const bare = String(url || "").replace(/^https?:\/\//i, "");
+  return "https://images.weserv.nl/?url=" + encodeURIComponent(bare) + "&output=jpg";
+}
+async function imageToCropCanvas(url) {
+  let img;
+  try {
+    img = await loadImageCors(url);
+  } catch (e) {
+    img = await loadImageCors(corsProxyUrl(url));
+  }
+  const maxSide = 420;
+  const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+  c.height = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+function buildVirtualPageCanvas(cropCanvases, pageSeed) {
+  const n = cropCanvases.length;
+  const rand = vbMulberry32((pageSeed || 1) * 9973 + n * 131);
+  const gap = 10;
+  const maxDim = n <= 6 ? 240 : (n <= 16 ? 200 : 168);
+  const items = cropCanvases.map(function(crop, i) {
+    const scale = Math.min(maxDim / crop.width, maxDim / crop.height) * (0.92 + rand() * 0.16);
+    const dw = Math.max(1, crop.width * scale);
+    const dh = Math.max(1, crop.height * scale);
+    return { i: i, crop: crop, dw: dw, dh: dh, aw: dw, ah: dh };
+  });
+  items.sort(function(a, b) { return (b.aw * b.ah) - (a.aw * a.ah); });
+  function overlaps(cx, cy, aw, ah, placed) {
+    const l = cx - aw / 2 - gap / 2, r = cx + aw / 2 + gap / 2, t = cy - ah / 2 - gap / 2, b = cy + ah / 2 + gap / 2;
+    for (let i = 0; i < placed.length; i++) {
+      const p = placed[i];
+      const pl = p.cx - p.aw / 2 - gap / 2, pr = p.cx + p.aw / 2 + gap / 2, pt = p.cy - p.ah / 2 - gap / 2, pb = p.cy + p.ah / 2 + gap / 2;
+      if (l < pr && r > pl && t < pb && b > pt) return true;
+    }
+    return false;
+  }
+  const placed = [];
+  const startPad = 24;
+  items.forEach(function(it, idx) {
+    let best = null;
+    if (idx === 0) best = { cx: startPad + it.aw / 2, cy: startPad + it.ah / 2 };
+    else {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      placed.forEach(function(p) {
+        minX = Math.min(minX, p.cx - p.aw / 2);
+        minY = Math.min(minY, p.cy - p.ah / 2);
+        maxX = Math.max(maxX, p.cx + p.aw / 2);
+        maxY = Math.max(maxY, p.cy + p.ah / 2);
+      });
+      const midX = (minX + maxX) / 2, midY = (minY + maxY) / 2;
+      const candidates = [];
+      placed.forEach(function(p) {
+        const ox = (rand() - 0.5) * 14, oy = (rand() - 0.5) * 14;
+        candidates.push(
+          { cx: p.cx + (p.aw + it.aw) / 2 + gap + ox, cy: p.cy + oy },
+          { cx: p.cx + ox, cy: p.cy + (p.ah + it.ah) / 2 + gap + oy },
+          { cx: p.cx - (p.aw + it.aw) / 2 - gap + ox, cy: p.cy + oy },
+          { cx: p.cx + ox, cy: p.cy - (p.ah + it.ah) / 2 - gap + oy }
+        );
+      });
+      candidates.sort(function(a, b) {
+        return ((a.cx - midX) ** 2 + (a.cy - midY) ** 2) - ((b.cx - midX) ** 2 + (b.cy - midY) ** 2);
+      });
+      for (let c = 0; c < candidates.length; c++) {
+        const cand = candidates[c];
+        if (cand.cx - it.aw / 2 < 8 || cand.cy - it.ah / 2 < 8) continue;
+        if (!overlaps(cand.cx, cand.cy, it.aw, it.ah, placed)) { best = cand; break; }
+      }
+      if (!best) best = { cx: maxX + gap + it.aw / 2 + 4, cy: startPad + it.ah / 2 };
+    }
+    placed.push({ i: it.i, crop: it.crop, dw: it.dw, dh: it.dh, aw: it.aw, ah: it.ah, cx: best.cx, cy: best.cy });
+  });
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  placed.forEach(function(p) {
+    minX = Math.min(minX, p.cx - p.aw / 2);
+    minY = Math.min(minY, p.cy - p.ah / 2);
+    maxX = Math.max(maxX, p.cx + p.aw / 2);
+    maxY = Math.max(maxY, p.cy + p.ah / 2);
+  });
+  const margin = 28;
+  let w = Math.ceil((maxX - minX) + margin * 2);
+  let h = Math.ceil((maxY - minY) + margin * 2);
+  const boardScale = w > VB_EXPORT_BOARD_W ? VB_EXPORT_BOARD_W / w : 1;
+  w = Math.max(280, Math.round(w * boardScale));
+  h = Math.max(240, Math.round(h * boardScale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  fillVbBoardBackground(ctx, w, h);
+  const ox = margin * boardScale - minX * boardScale;
+  const oy = margin * boardScale - minY * boardScale;
+  placed.slice().sort(function(a, b) { return a.i - b.i; }).forEach(function(p) {
+    ctx.save();
+    ctx.translate(p.cx * boardScale + ox, p.cy * boardScale + oy);
+    ctx.shadowColor = "rgba(0,0,0,0.4)";
+    ctx.shadowBlur = 7;
+    ctx.shadowOffsetX = 1;
+    ctx.shadowOffsetY = 2;
+    ctx.drawImage(p.crop, -(p.dw * boardScale) / 2, -(p.dh * boardScale) / 2, p.dw * boardScale, p.dh * boardScale);
+    ctx.restore();
+  });
+  return canvas;
+}
+function vbCanvasToJpegBlob(canvas, quality) {
+  return new Promise(function(resolve, reject) {
+    canvas.toBlob(function(b) { b ? resolve(b) : reject(new Error("JPEG encode failed")); }, "image/jpeg", quality);
+  });
+}
+async function saveVbJpegBlob(blob, filename) {
+  const file = new File([blob], filename, { type: "image/jpeg" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: filename });
+      return "shared";
+    } catch (e) {
+      if (e && e.name === "AbortError") return "aborted";
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function() { URL.revokeObjectURL(url); }, 2000);
+  return "download";
+}
+async function downloadIsoBoard() {
+  const entries = Object.keys(isoMap || {}).map(function(id) { return isoMap[id]; }).filter(Boolean);
+  if (!entries.length) {
+    toast("Heart some pins first");
+    return;
+  }
+  isoBusyEl.classList.add("on");
+  isoBusyEl.textContent = "Loading ISO images…";
+  try {
+    const crops = [];
+    for (let i = 0; i < entries.length; i++) {
+      isoBusyEl.textContent = "Loading " + (i + 1) + " of " + entries.length + "…";
+      try {
+        crops.push(await imageToCropCanvas(entries[i].image_url));
+      } catch (e) {
+        console.warn("skip iso image", entries[i].image_url, e);
+      }
+    }
+    if (!crops.length) throw new Error("No ISO images could be loaded (some hosts block canvas download).");
+    const pageCount = Math.ceil(crops.length / VB_EXPORT_MAX_PER_PAGE);
+    let saved = 0;
+    for (let p = 0; p < pageCount; p++) {
+      isoBusyEl.textContent = "Building board " + (p + 1) + " of " + pageCount + "…";
+      const slice = crops.slice(p * VB_EXPORT_MAX_PER_PAGE, (p + 1) * VB_EXPORT_MAX_PER_PAGE);
+      const canvas = buildVirtualPageCanvas(slice, p + 1);
+      const blob = await vbCanvasToJpegBlob(canvas, 0.92);
+      const filename = "PMG-ISO-Board-" + (p + 1) + "of" + pageCount + ".jpg";
+      const how = await saveVbJpegBlob(blob, filename);
+      if (how === "shared" || how === "download") saved++;
+    }
+    toast(saved ? ("Saved " + saved + " ISO board photo" + (saved > 1 ? "s" : "")) : "Board built but not saved");
+  } catch (e) {
+    console.warn(e);
+    toast(String(e && e.message ? e.message : "Could not build ISO board"));
+  } finally {
+    isoBusyEl.classList.remove("on");
+  }
 }
 async function nextCard() {
   if (pricingSinceControl >= CONTROL_EVERY) {
@@ -610,6 +1038,7 @@ async function goBack() {
   itemCache.set(item.id, item);
   cropImg.src = item.crop_url || "";
   ebayImg.src = item.cand_thumb || "";
+  syncHeartButtons();
   toast("Back");
 }
 async function hasLeaderboardData() {
@@ -676,6 +1105,7 @@ async function start() {
   safeUser = safeKey(username.toLowerCase());
   try {
     await ensurePlayer();
+    await loadIsoList();
     await nextCard();
   } catch (e) {
     console.warn(e);
@@ -692,7 +1122,10 @@ function switchUser() {
   sessionSeen = new Set();
   prefetchQueue = [];
   itemCache = new Map();
+  isoMap = {};
   userIn.value = "";
+  closeIsoPanel();
+  refreshIsoChrome();
   show("gate");
   userIn.focus();
 }
@@ -708,6 +1141,20 @@ document.getElementById("btnNotPin").onclick = function() { cast("not_a_pin"); }
 document.getElementById("btnSkip").onclick = function() { cast("skip"); };
 document.getElementById("btnBack").onclick = function() { goBack(); };
 document.getElementById("switchUserBtn").onclick = switchUser;
+heartCrop.onclick = function(e) { e.stopPropagation(); toggleIso("our"); };
+heartEbay.onclick = function(e) { e.stopPropagation(); toggleIso("ebay"); };
+isoHdrBtn.onclick = openIsoPanel;
+isoFab.onclick = openIsoPanel;
+document.getElementById("isoDoneBtn").onclick = openIsoPanel;
+document.getElementById("isoClose").onclick = closeIsoPanel;
+document.getElementById("isoBoardBtn").onclick = downloadIsoBoard;
+isoGrid.addEventListener("click", function(e) {
+  const btn = e.target.closest(".rm");
+  if (!btn) return;
+  const card = btn.closest(".isoCard");
+  if (!card) return;
+  removeIsoId(card.getAttribute("data-id"));
+});
 ["lb1", "lb2", "lb3"].forEach(function(id) {
   document.getElementById(id).onclick = async function() {
     lbEl.classList.add("on");
@@ -717,6 +1164,7 @@ document.getElementById("switchUserBtn").onclick = switchUser;
 document.getElementById("lbClose").onclick = function() { lbEl.classList.remove("on"); };
 
 refreshLeaderboardButtons();
+refreshIsoChrome();
 
 // Resume with saved username so returning players skip the gate.
 if (username) {
