@@ -7,7 +7,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/>
 <meta http-equiv="Pragma" content="no-cache"/>
 <title>Pin Matching Game</title>
-<!-- pmg-ui 20261211c heart-per-card + linear back -->
+<!-- pmg-ui 20261211d iso photos-only + back keeps broken crops -->
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;background:#111;color:#eee;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overscroll-behavior:none}
@@ -52,7 +52,6 @@ h1{font-size:28px;font-weight:800;letter-spacing:-.02em}
 #isoGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;margin:14px 0 18px}
 .isoCard{background:#1a1a1a;border:1px solid #333;border-radius:10px;overflow:hidden;position:relative}
 .isoCard img{width:100%;aspect-ratio:1;object-fit:contain;background:#0d0d0d;display:block}
-.isoCard .meta{padding:6px 8px;font-size:11px;color:#bbb;line-height:1.25;min-height:38px}
 .isoCard .rm{position:absolute;top:6px;right:6px;border:0;border-radius:12px;width:28px;height:28px;background:rgba(0,0,0,.65);color:#fff;font-weight:800;cursor:pointer}
 #isoActions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 #isoBusy{display:none;margin-top:10px;color:#aaa;font-size:13px}
@@ -131,7 +130,6 @@ h1{font-size:28px;font-weight:800;letter-spacing:-.02em}
 </div>
 <div id="iso">
   <h2>Your ISO list</h2>
-  <p class="sub">Pins you hearted while matching. Remove any you do not want, then download a virtual board photo (CTR-style).</p>
   <div id="isoGrid"></div>
   <div id="isoActions">
     <button class="btn primary" id="isoBoardBtn" type="button">Download ISO board</button>
@@ -152,8 +150,9 @@ let username = localStorage.getItem(USER_KEY) || "";
 let safeUser = "";
 let player = null;
 let current = null;
-let navHistory = []; // item ids in the order the player actually saw them
+let navHistory = []; // item ids in the order the player actually saw them (full session, not just 1)
 let navIndex = -1;
+let viewingHistory = false; // true while showing a Back target; do not auto-skip broken crops
 let pricingSinceControl = 0;
 let needMatchControl = true;
 let needNoMatchControl = true;
@@ -192,6 +191,11 @@ if (username) userIn.value = username;
 
 cropImg.addEventListener("error", function() {
   if (!current || skippingBroken) return;
+  // On Back, keep the prior card even if Our-pin crop 404s (eBay side may still be fine).
+  if (viewingHistory) {
+    toast("Missing pin photo");
+    return;
+  }
   const bad = current;
   skippingBroken = true;
   sessionSeen.add(bad.id);
@@ -406,6 +410,7 @@ function showItem(item, mode) {
   clearHeartUi();
   current = item;
   itemCache.set(item.id, item);
+  viewingHistory = mode === "back";
   if (mode === "forward") {
     if (navIndex < navHistory.length - 1) {
       navHistory = navHistory.slice(0, navIndex + 1);
@@ -590,11 +595,9 @@ function renderIsoPanel() {
   let html = "";
   ids.forEach(function(id) {
     const e = isoMap[id] || {};
-    const label = (e.side === "our" ? "Our pin" : "eBay") + (e.title ? ": " + String(e.title).slice(0, 48) : "");
     html += '<div class="isoCard" data-id="' + id.replace(/"/g, "") + '">' +
       '<button class="rm" type="button" aria-label="Remove">×</button>' +
-      '<img src="' + String(e.image_url || "").replace(/"/g, "&quot;") + '" alt="ISO pin"/>' +
-      '<div class="meta">' + label.replace(/</g, "&lt;") + "</div></div>";
+      '<img src="' + String(e.image_url || "").replace(/"/g, "&quot;") + '" alt="ISO pin"/></div>';
   });
   isoGrid.innerHTML = html;
 }
@@ -1172,6 +1175,7 @@ function switchUser() {
   current = null;
   navHistory = [];
   navIndex = -1;
+  viewingHistory = false;
   sessionSeen = new Set();
   prefetchQueue = [];
   itemCache = new Map();
