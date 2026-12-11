@@ -398,6 +398,8 @@ async function refillPrefetch() {
   }
 }
 function renderItem(item) {
+  // Reset hearts before swapping images so a prior ♥ never sticks visually.
+  clearHeartUi();
   current = item;
   itemCache.set(item.id, item);
   sessionSeen.add(item.id);
@@ -415,8 +417,40 @@ function renderItem(item) {
 function isoLocalKey() {
   return "pmg_iso_" + (safeUser || "anon");
 }
+function isoSafeId(s) {
+  // Longer than safeKey(100): crop URLs share a long prefix and were colliding.
+  return String(s || "").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 180);
+}
+function isoUrlHash(url) {
+  const u = String(url || "");
+  let h = 2166136261;
+  for (let i = 0; i < u.length; i++) {
+    h ^= u.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16);
+}
 function isoEntryId(side, imageUrl) {
-  return safeKey(side + "__" + String(imageUrl || "").slice(0, 160));
+  const url = String(imageUrl || "");
+  // Hash full URL + keep filename tail so ids stay unique across a collection.
+  const tail = url.split("/").pop() || url.slice(-48);
+  return isoSafeId(side + "_" + isoUrlHash(url) + "_" + tail);
+}
+function isImageInIso(side, imageUrl) {
+  const url = String(imageUrl || "");
+  if (!url) return false;
+  const id = isoEntryId(side, url);
+  if (isoMap[id]) return true;
+  return Object.keys(isoMap || {}).some(function(k) {
+    const e = isoMap[k];
+    return !!(e && e.side === side && e.image_url === url);
+  });
+}
+function clearHeartUi() {
+  heartCrop.classList.remove("on");
+  heartEbay.classList.remove("on");
+  heartCrop.textContent = "♡";
+  heartEbay.textContent = "♡";
 }
 function isoCount() {
   return Object.keys(isoMap || {}).length;
@@ -434,16 +468,11 @@ function refreshIsoChrome() {
 }
 function syncHeartButtons() {
   if (!current) {
-    heartCrop.classList.remove("on");
-    heartEbay.classList.remove("on");
-    heartCrop.textContent = "♡";
-    heartEbay.textContent = "♡";
+    clearHeartUi();
     return;
   }
-  const cropId = isoEntryId("our", current.crop_url);
-  const ebayId = isoEntryId("ebay", current.cand_thumb || current.cand_url);
-  const cropOn = !!(isoMap[cropId]);
-  const ebayOn = !!(isoMap[ebayId]);
+  const cropOn = isImageInIso("our", current.crop_url);
+  const ebayOn = isImageInIso("ebay", current.cand_thumb || current.cand_url);
   heartCrop.classList.toggle("on", cropOn);
   heartEbay.classList.toggle("on", ebayOn);
   heartCrop.textContent = cropOn ? "♥" : "♡";
@@ -494,7 +523,13 @@ async function toggleIso(side) {
     toast("No image to save");
     return;
   }
-  const id = isoEntryId(side, imageUrl);
+  // Prefer exact image_url match so old truncated ids still unheart correctly.
+  let id = null;
+  Object.keys(isoMap || {}).forEach(function(k) {
+    const e = isoMap[k];
+    if (e && e.side === side && e.image_url === imageUrl) id = k;
+  });
+  if (!id) id = isoEntryId(side, imageUrl);
   isoBusy = true;
   try {
     if (isoMap[id]) {
@@ -1016,6 +1051,7 @@ async function cast(action) {
   voting = true;
   try {
     if (isPricingLike(item) && action !== "skip") pricingSinceControl += 1;
+    clearHeartUi();
     // Advance UI immediately (CTM-style). Persist in background.
     const advance = nextCard();
     persistVote(item, action).catch(function(e) {
@@ -1034,6 +1070,7 @@ async function goBack() {
   let item = itemCache.get(prevId);
   if (!item) item = await fbGet(ROOT + "/items/" + prevId);
   if (!item) return;
+  clearHeartUi();
   current = item;
   itemCache.set(item.id, item);
   cropImg.src = item.crop_url || "";
