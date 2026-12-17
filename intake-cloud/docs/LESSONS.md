@@ -1,5 +1,12 @@
 # Intake lessons
 
+## 2026-12-17 Soft launch: moderation log-only (no withdraw)
+
+- **Symptom:** Clean pin boards still rejected / whole collection withdrawn on one SafeSearch hit (adult.VERY_LIKELY, medical/violence LIKELY+).
+- **Cause:** Reject path deletes temps and sets `withdrawn`; false positives cost real inventory while only Steve/Lexi use invite.
+- **Rule:** Soft launch uses `MODERATION_LOG_ONLY=1` in `wrangler.toml`. Vision still runs; would-reject codes go to `/admin/alerts` (`log_only,…`) and `photos.moderation_status`. Photos store and price normally. No seller reject email. Set `MODERATION_LOG_ONLY=0` and redeploy when ready to reject again (e.g. public open + real abuse).
+- **Where:** `intake-cloud/src/moderation.ts` `passOrReject`; `app.ts` / `progressive.ts`; `/health` → `moderation: log_only`
+
 ## 2026-12-08 CTM Our Pin shows, eBay listing pane blank
 
 - **Symptom:** Staff CTM on sellmycollection showed crop (“Our Pin”) but solid dark eBay pane (Olivia Hall, progress like 1/93 after matches).

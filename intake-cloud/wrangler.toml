@@ -32,6 +32,8 @@ DEV_ADMIN_EMAIL = "steve.fierstein@gmail.com"
 CLOUD_LAB = "0"
 CLOUD_PRICE_URL = "https://intake-cloud-detect-parallel-orissdd4dq-uc.a.run.app"
 NOTIFY_LEXI = "0"
+# Soft launch: Vision still runs; would-reject codes go to /admin/alerts; photos still store + price.
+MODERATION_LOG_ONLY = "1"
 
 # Production data (shared with rollback Worker finsandpins-intake on sellmycollection-mac).
 [[d1_databases]]

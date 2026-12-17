@@ -19,6 +19,8 @@ export type Bindings = {
   SIGHTENGINE_USER?: string;
   SIGHTENGINE_SECRET?: string;
   GOOGLE_VISION_API_KEY?: string;
+  /** "1" = run SafeSearch, log would-reject codes, still store photos (soft launch). */
+  MODERATION_LOG_ONLY?: string;
   RESEND_API_KEY?: string;
   /** Cloud lab only — parallel GCP pricing (never put eBay keys here). */
   CLOUD_LAB?: string;

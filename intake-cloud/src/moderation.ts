@@ -2,12 +2,20 @@ import type { Bindings } from "./types";
 import { cloudPricingConfigured, convertImageViaCloudRun } from "./cloud_price";
 
 export type ModerationResult =
-  | { ok: true; provider: string }
+  | { ok: true; provider: string; would_reject_codes?: string[] }
   | { ok: false; provider: string; codes: string[] };
 
 /** Vision payload cap: full iPhone boards (~6–8MB) base64 OOMs/slows Worker finish. */
 const VISION_MAX_BYTES = 1_500_000;
 const VISION_MAX_EDGE = 1280;
+
+/**
+ * Soft launch: run SafeSearch, keep would-reject codes for /admin/alerts, still store photos.
+ * Set MODERATION_LOG_ONLY=0 (or remove) to reject + withdraw again.
+ */
+export function moderationLogOnly(env: Bindings): boolean {
+  return String(env.MODERATION_LOG_ONLY || "").trim() === "1";
+}
 
 /**
  * Google SafeSearch thresholds for Disney pin boards.
@@ -30,6 +38,18 @@ export function hasModerationProvider(env: Bindings): boolean {
   return Boolean(
     (env.SIGHTENGINE_USER && env.SIGHTENGINE_SECRET) || env.GOOGLE_VISION_API_KEY
   );
+}
+
+function passOrReject(
+  env: Bindings,
+  provider: string,
+  codes: string[]
+): ModerationResult {
+  if (!codes.length) return { ok: true, provider };
+  if (moderationLogOnly(env)) {
+    return { ok: true, provider, would_reject_codes: codes };
+  }
+  return { ok: false, provider, codes };
 }
 
 export async function moderateImage(
@@ -89,9 +109,7 @@ async function moderateSightengine(
     return { ok: false, provider: "sightengine", codes: [`http_${res.status}`] };
   }
   const data = (await res.json()) as Record<string, unknown>;
-  const codes = sightengineCodes(data);
-  if (codes.length) return { ok: false, provider: "sightengine", codes };
-  return { ok: true, provider: "sightengine" };
+  return passOrReject(env, "sightengine", sightengineCodes(data));
 }
 
 function sightengineCodes(data: Record<string, unknown>): string[] {
@@ -152,8 +170,7 @@ async function moderateGoogle(env: Bindings, bytes: ArrayBuffer): Promise<Modera
   for (const [k, v] of Object.entries(ann)) {
     if (googleCategoryFails(k, String(v))) codes.push(`safesearch.${k}.${v}`);
   }
-  if (codes.length) return { ok: false, provider: "google_vision", codes };
-  return { ok: true, provider: "google_vision" };
+  return passOrReject(env, "google_vision", codes);
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {

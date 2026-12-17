@@ -145,6 +145,35 @@ export async function moderateAndPromoteTempPhoto(
       .run();
     return { ok: false, codes: result.codes };
   }
+  if (result.would_reject_codes?.length) {
+    const sess = await env.DB.prepare(
+      `SELECT seller_name, seller_email, paypal_gs_email FROM upload_sessions WHERE id = ?`
+    )
+      .bind(sessionId)
+      .first<{ seller_name: string; seller_email: string; paypal_gs_email: string }>();
+    const label = [
+      "log_only",
+      `photo:${photo.id}`,
+      storeName ? `file:${storeName}` : "",
+      ...result.would_reject_codes,
+    ]
+      .filter(Boolean)
+      .join(",");
+    await env.DB.prepare(
+      `INSERT INTO moderation_alerts (id, seller_name, seller_email, paypal_gs_email, reason_codes, attempted_photo_count, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        id(),
+        sess?.seller_name || "",
+        sess?.seller_email || "",
+        sess?.paypal_gs_email || "",
+        label,
+        1,
+        nowIso()
+      )
+      .run();
+  }
   const digest = await crypto.subtle.digest("SHA-256", storeBytes);
   const sha = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
   const destKey = `o_${photo.id}`;
@@ -162,9 +191,12 @@ export async function moderateAndPromoteTempPhoto(
       reencode_reason: "",
     },
   });
+  const modStatus = result.would_reject_codes?.length
+    ? `log_only:${result.would_reject_codes.join("|")}`.slice(0, 200)
+    : "passed";
   await env.DB.prepare(
     `INSERT INTO photos (id, collection_id, kind, r2_key, original_filename, content_type, size_bytes, sha256, moderation_status, created_at)
-     VALUES (?, ?, 'original', ?, ?, ?, ?, ?, 'passed', ?)`
+     VALUES (?, ?, 'original', ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       photo.id,
@@ -174,6 +206,7 @@ export async function moderateAndPromoteTempPhoto(
       storeType,
       storeBytes.byteLength,
       sha,
+      modStatus,
       created
     )
     .run();

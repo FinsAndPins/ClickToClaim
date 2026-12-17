@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { Bindings, CollectionRow, PhotoRow } from "./types";
 import { html, escapeHtml } from "./html";
-import { moderateImage, hasModerationProvider } from "./moderation";
+import { moderateImage, hasModerationProvider, moderationLogOnly } from "./moderation";
 import {
   sendEmail,
   staffEmails,
@@ -180,6 +180,41 @@ type TempPhotoSnap = {
   content_type: string | null;
   size_bytes: number | null;
 };
+
+/** Soft launch: keep photo, record would-reject codes for /admin/alerts (no seller mail). */
+async function recordModerationLogOnly(
+  env: Bindings,
+  opts: {
+    collectionId?: string | null;
+    sellerName: string;
+    sellerEmail: string;
+    paypal: string;
+    photoId?: string;
+    filename?: string | null;
+    codes: string[];
+  }
+): Promise<void> {
+  const label = [
+    "log_only",
+    opts.photoId ? `photo:${opts.photoId}` : "",
+    opts.filename ? `file:${opts.filename}` : "",
+    ...opts.codes,
+  ]
+    .filter(Boolean)
+    .join(",");
+  await env.DB.prepare(
+    `INSERT INTO moderation_alerts (id, seller_name, seller_email, paypal_gs_email, reason_codes, attempted_photo_count, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(id(), opts.sellerName, opts.sellerEmail, opts.paypal, label, 1, nowIso())
+    .run();
+  await logEvent(env.DB, opts.collectionId || null, "system", "moderation_log_only", {
+    seller_email: opts.sellerEmail,
+    photo_id: opts.photoId || null,
+    filename: opts.filename || null,
+    codes: opts.codes,
+  });
+}
 
 async function rejectModerationAndNotify(
   env: Bindings,
@@ -418,6 +453,7 @@ async function processSubmissionBackground(
       storeBytes: Uint8Array;
       storeType: string;
       storeName: string;
+      would_reject_codes?: string[];
     };
     const prepared = await Promise.all(
       batch.map(async ({ p, buf }) => {
@@ -436,7 +472,14 @@ async function processSubmissionBackground(
         if (!result.ok) {
           return { kind: "mod_fail" as const, p, codes: result.codes };
         }
-        return { kind: "ok" as const, p, storeBytes, storeType, storeName } satisfies NormOk & { kind: "ok" };
+        return {
+          kind: "ok" as const,
+          p,
+          storeBytes,
+          storeType,
+          storeName,
+          would_reject_codes: result.would_reject_codes,
+        } satisfies NormOk & { kind: "ok" };
       })
     );
 
@@ -461,7 +504,18 @@ async function processSubmissionBackground(
           .run();
         return;
       }
-      const { p, storeBytes, storeType, storeName } = item;
+      const { p, storeBytes, storeType, storeName, would_reject_codes } = item;
+      if (would_reject_codes?.length) {
+        await recordModerationLogOnly(env, {
+          collectionId,
+          sellerName: session.seller_name,
+          sellerEmail: session.seller_email,
+          paypal: session.paypal_gs_email,
+          photoId: p.id,
+          filename: storeName || p.original_filename,
+          codes: would_reject_codes,
+        });
+      }
       const digest = await crypto.subtle.digest("SHA-256", storeBytes);
       const sha = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
       const destKey = `o_${p.id}`;
@@ -479,9 +533,12 @@ async function processSubmissionBackground(
         },
       });
       await env.BUCKET.delete(p.r2_key);
+      const modStatus = would_reject_codes?.length
+        ? `log_only:${would_reject_codes.join("|")}`.slice(0, 200)
+        : "passed";
       await env.DB.prepare(
         `INSERT INTO photos (id, collection_id, kind, r2_key, original_filename, content_type, size_bytes, sha256, moderation_status, created_at)
-         VALUES (?, ?, 'original', ?, ?, ?, ?, ?, 'passed', ?)`
+         VALUES (?, ?, 'original', ?, ?, ?, ?, ?, ?, ?)`
       )
         .bind(
           p.id,
@@ -491,6 +548,7 @@ async function processSubmissionBackground(
           storeType,
           storeBytes.byteLength,
           sha,
+          modStatus,
           created
         )
         .run();
@@ -1531,11 +1589,13 @@ app.get("/health", (c) =>
     cloud_price_configured: cloudPricingConfigured(c.env),
     notify_lexi: String(c.env.NOTIFY_LEXI || "0") === "1",
     mac_handoff: false,
-    moderation: hasModerationProvider(c.env)
-      ? "configured"
-      : c.env.ENVIRONMENT === "development"
+    moderation: !hasModerationProvider(c.env)
+      ? c.env.ENVIRONMENT === "development"
         ? "dev_pass"
-        : "missing",
+        : "missing"
+      : moderationLogOnly(c.env)
+        ? "log_only"
+        : "configured",
     email: c.env.RESEND_API_KEY ? "configured" : "missing",
   })
 );
@@ -3371,7 +3431,7 @@ app.get("/admin/alerts", async (c) => {
     c.env,
     "Moderation alerts",
     `<h1>Moderation alerts</h1>
-     <p class="lede">Identity + reason codes only. Images were deleted and are not here.</p>
+     <p class="lede">Codes from SafeSearch. Rows starting with <code>log_only</code> still stored the photo (soft launch). Hard rejects delete the image.</p>
      <ul class="timeline">${items || "<li>None yet.</li>"}</ul>`,
     true
   );
