@@ -135,6 +135,10 @@ export async function moderateAndPromoteTempPhoto(
     storeType
   );
   if (!result.ok) {
+    if (result.api_error) {
+      // Leave temp so a later tick can retry. Do not treat API/HTTP as a content reject.
+      return { ok: false, codes: result.codes };
+    }
     try {
       await env.BUCKET.delete(photo.r2_key);
     } catch {

@@ -1,5 +1,12 @@
 # Intake lessons
 
+## 2026-12-20 Vision HTTP 403 withdrew collections during log-only
+
+- **Symptom:** 32- and 33-photo submits stored ~12 boards, then auto-withdrew with `http_403`. Remaining temps deleted. No SafeSearch content codes.
+- **Cause:** Log-only converted SafeSearch category hits to pass, but Vision HTTP failures still returned `ok:false`. Finish treated any `ok:false` as a content reject: withdraw + delete temps + seller reject email.
+- **Rule:** Retry Vision/Sightengine on 403/408/429/5xx/fetch errors. HTTP/API failures are **not** content rejects. Soft launch (`MODERATION_LOG_ONLY=1`): store + log `http_*` on `/admin/alerts`. Reject mode: leave the temp and let cron retry; never withdraw the collection for an API error.
+- **Where:** `intake-cloud/src/moderation.ts` `apiFailure` / retries; `app.ts` `mod_api`; `progressive.ts`
+
 ## 2026-12-17 Soft launch: moderation log-only (no withdraw)
 
 - **Symptom:** Clean pin boards still rejected / whole collection withdrawn on one SafeSearch hit (adult.VERY_LIKELY, medical/violence LIKELY+).

@@ -2,7 +2,7 @@
 
 **Audience:** Steve (why) and future agents (where / how).  
 **Live site:** `https://sellmycollection.finsandpins.shop`  
-**As of:** 2026-12-16 (America/New_York)
+**As of:** 2026-12-20 (America/New_York)
 
 This is the source of truth for **what is live now** after Phase 1 parity, Phase 2 cutover, SafeSearch relax, Lexi copy, and CTM eBay thumb proxy. Older docs (`HOME_DAY.md`, `STATUS.md` under Cursor Projects, `LOCKED_DECISIONS.md`) may still say “lab” or “Mac pricing”; prefer this file when they conflict.
 
@@ -27,6 +27,7 @@ Sellers upload board photos → we moderate → cloud RF-DETR + eBay prices → 
 | **eBay thumbs proxied via `/admin/ebay-img`** | Our Pin is embedded `data:`; eBay was hotlinked and could blank on mobile/Access. Same-origin proxy fixes the pane. |
 | **SafeSearch thresholds** | Ignore `racy`; `adult` only at `VERY_LIKELY`; violence/medical at `LIKELY+`. |
 | **`MODERATION_LOG_ONLY=1` (soft launch)** | Steve/Lexi invite-only. Vision still scores every photo; would-reject codes land on `/admin/alerts` and `photos.moderation_status`. Photos **still store and price**. Flip to `0` + redeploy when opening publicly or after real abuse. |
+| **Vision HTTP/API errors are not content rejects** | Retry 403/429/5xx. Soft launch stores the photo and logs `http_*`. Reject mode leaves the temp for cron retry. Do not withdraw a collection because Vision returned 403 (2026-12-17 and 2026-12-20 incidents). |
 | **One RF-DETR load per Cloud Run job** | Avoid the Mac failure mode of reloading the model per photo. One job loops all boards. |
 | **Cloud Run `concurrency=1`, `max-instances=2`, `min-instances=1`** | Model is heavy; one detect job per instance. Min 1 avoids cold-start. Max 2 caps cost and eBay hammering. Extra collections **queue** in D1 (`cloud_queued`). |
 | **`NOTIFY_LEXI=0`** | Staff “CTM ready” is email to `finsandpins@gmail.com`, not iMessage, until Lexi wants texts again. |

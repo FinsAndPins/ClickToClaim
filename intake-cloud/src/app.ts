@@ -470,6 +470,9 @@ async function processSubmissionBackground(
           storeType
         );
         if (!result.ok) {
+          if (result.api_error) {
+            return { kind: "mod_api" as const, p, codes: result.codes };
+          }
           return { kind: "mod_fail" as const, p, codes: result.codes };
         }
         return {
@@ -488,6 +491,14 @@ async function processSubmissionBackground(
         await logEvent(env.DB, collectionId, session.seller_email || "system", "photo_normalize_failed", {
           photo_id: item.p.id,
           reason: item.reason,
+        });
+        continue;
+      }
+      if (item.kind === "mod_api") {
+        await logEvent(env.DB, collectionId, "system", "moderation_api_error", {
+          photo_id: item.p.id,
+          filename: item.p.original_filename,
+          codes: item.codes,
         });
         continue;
       }
