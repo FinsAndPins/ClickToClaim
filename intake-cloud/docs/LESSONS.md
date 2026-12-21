@@ -1,5 +1,12 @@
 # Intake lessons
 
+## 2026-12-21 Public-launch moderation: keep log-only, update privacy copy
+
+- **Symptom:** SafeSearch looked useless after false rejects; live copy still promised auto-delete on failed photos.
+- **Cause:** Old strict `racy` rules plus HTTP 403 withdraws. Current rules on 177 real pin boards: 0 would-rejects. Log-only already stores photos.
+- **Rule:** Keep `MODERATION_LOG_ONLY=1` and the Vision key at public launch. Staff review while pricing is the real control. Privacy/checkbox must not say failed photos are deleted. Acceptable-use + CSAM reporting language only; do not say all inappropriate uploads go to law enforcement. Have counsel review before wide public open.
+- **Where:** `intake-cloud/src/app.ts` `/privacy`, checkbox, upload lede, `/thanks`; `wrangler.toml` `MODERATION_LOG_ONLY`
+
 ## 2026-12-20 Vision HTTP 403 withdrew collections during log-only
 
 - **Symptom:** 32- and 33-photo submits stored ~12 boards, then auto-withdrew with `http_403`. Remaining temps deleted. No SafeSearch content codes.

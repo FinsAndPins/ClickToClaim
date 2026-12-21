@@ -26,7 +26,7 @@ Sellers upload board photos → we moderate → cloud RF-DETR + eBay prices → 
 | **CTM/CTP under `/admin/cloud-jobs/…`** | Access only injects staff identity on `/admin*`. `/api/cloud/…` alone caused “Staff only” / `new_ctp.txt` downloads. |
 | **eBay thumbs proxied via `/admin/ebay-img`** | Our Pin is embedded `data:`; eBay was hotlinked and could blank on mobile/Access. Same-origin proxy fixes the pane. |
 | **SafeSearch thresholds** | Ignore `racy`; `adult` only at `VERY_LIKELY`; violence/medical at `LIKELY+`. |
-| **`MODERATION_LOG_ONLY=1` (soft launch)** | Steve/Lexi invite-only. Vision still scores every photo; would-reject codes land on `/admin/alerts` and `photos.moderation_status`. Photos **still store and price**. Flip to `0` + redeploy when opening publicly or after real abuse. |
+| **`MODERATION_LOG_ONLY=1` (keep for public launch)** | Vision still scores every photo; would-reject codes land on `/admin/alerts` and `photos.moderation_status`. Photos **still store and price**. Staff review every collection while pricing. Do **not** turn reject back on at go-live: 177 real pin boards scored 0 would-rejects under current thresholds, and old strict `racy` rules false-positived. Flip to `0` only after real abuse, and keep the current thresholds (ignore `racy`, `adult` only `VERY_LIKELY`). Do **not** remove the Vision key: missing provider pauses uploads. |
 | **Vision HTTP/API errors are not content rejects** | Retry 403/429/5xx. Soft launch stores the photo and logs `http_*`. Reject mode leaves the temp for cron retry. Do not withdraw a collection because Vision returned 403 (2026-12-17 and 2026-12-20 incidents). |
 | **One RF-DETR load per Cloud Run job** | Avoid the Mac failure mode of reloading the model per photo. One job loops all boards. |
 | **Cloud Run `concurrency=1`, `max-instances=2`, `min-instances=1`** | Model is heavy; one detect job per instance. Min 1 avoids cold-start. Max 2 caps cost and eBay hammering. Extra collections **queue** in D1 (`cloud_queued`). |
@@ -113,7 +113,7 @@ Do these deliberately (Steve + Lexi):
 
 1. **Product sign-off** on seller copy, offer email, accept/decline, ship vs drop-off.
 2. **Turn off invite** (clear or change `INVITE_CODE` / invite gate policy) only when both agree.
-3. **Moderation:** current thresholds are soft-launch friendly; for open internet, revisit `racy` / abuse monitoring (see LESSONS SafeSearch).
+3. **Moderation:** keep `MODERATION_LOG_ONLY=1` at public open unless real junk appears. Staff review is the backstop. If reject is turned on later, keep current thresholds. Do not restore old `racy` rejects.
 4. **Capacity:** raise Cloud Run `max-instances` if expecting overlapping detects; confirm eBay quota.
 5. **Alerts:** decide if `NOTIFY_LEXI` texts come back, or email-only is enough at volume.
 6. **Legal / privacy** if crops are shown to third parties (matching game, contractors). See below. Current privacy page is **not** explicit about showing crops to other humans outside Fins & Pins staff.
@@ -126,8 +126,11 @@ Do these deliberately (Steve + Lexi):
 **What sellers agree to today (checkbox + `/privacy`):**
 
 - We may keep board photos and **pin detections for research**.
-- Board photos kept for now; may delete later after time / received / declined.
-- Rejected moderation photos deleted; staff get reason codes, not the image.
+- Board photos kept for now; may delete later after time / received / declined / not a reviewable pin collection.
+- Upload pin-collection photos only. Sexual or illegal content may be refused and deleted.
+- Apparent CSAM or other legally reportable content: preserve as required and report to proper authorities. Do **not** promise that all “inappropriate” uploads go to law enforcement.
+- Log-only SafeSearch still runs; `/privacy` no longer says failed photos are auto-deleted.
+- Have counsel review the live privacy wording before a wide public launch.
 
 **What is missing for a public matching game:**
 

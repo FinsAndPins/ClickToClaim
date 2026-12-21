@@ -1710,7 +1710,7 @@ app.get("/", (c) => {
           </fieldset>
           <label class="agree">
             <input required type="checkbox" name="agree" value="yes" />
-            <span>I agree to the <a href="/privacy">privacy and terms</a>. Photos you pick are held briefly so they can upload while you fill this form. They are not a submitted collection until you tap Submit. Rejected files are not stored. If we buy the collection, we may keep board photos and pin detections for our research.</span>
+            <span>I agree to the <a href="/privacy">privacy and terms</a>. Photos you pick are held briefly so they can upload while you fill this form. They are not a submitted collection until you tap Submit. Upload photos of the pin collection you want to sell. If we buy the collection, we may keep board photos and pin detections for our research.</span>
           </label>
           <div class="flash err form-err" id="formErr" hidden></div>
           <div class="row">
@@ -1734,9 +1734,11 @@ app.get("/privacy", (c) => {
       <h2>What you send us</h2>
       <p>Your name, email, the price you have in mind, optional notes (for example AP / PP), optional Instagram, how you'll get the pins to us, and board photos. If you accept an offer, we ask for a PayPal Goods and Services email so we can pay you.</p>
       <h2>Photo checks</h2>
-      <p>You pick photos first. We hold those files briefly so they can upload while you fill in your contact information. They are not a submitted collection until you tap Submit. After you submit, every photo is checked by automated safety filters. You see a confirmation right away. If a photo doesn't pass, it is deleted and we email you. If you leave without submitting, leftover files are deleted. We may also email ourselves your name, email, and a reason code (not the image) so we know a submission was blocked.</p>
+      <p>You pick photos first. We hold those files briefly so they can upload while you fill in your contact information. They are not a submitted collection until you tap Submit. After you submit, we run an automated safety check and keep a staff record of the result. Photos are stored so we can review and price the collection. You see a confirmation right away. If you leave without submitting, leftover files are deleted.</p>
+      <h2>Acceptable photos</h2>
+      <p>This site is for photos of pin collections you want to sell. Upload pin boards or pin lots only. Do not upload sexual content, illegal content, or photos of people who are not part of the collection. We may refuse a submission, delete the photos, and decline to make an offer. If we see apparent child sexual abuse material or other content we are required by law to report, we will preserve what the law requires and report it to the proper authorities.</p>
       <h2>What we keep</h2>
-      <p>Photos that pass may be kept as board photos and as pin detections. We keep detections for our research. We keep board photos for now. We may later delete board photos after a set time, after we receive a collection, or after an offer is declined.</p>
+      <p>Submitted photos may be kept as board photos and as pin detections. We keep detections for our research. We keep board photos for now. We may later delete board photos after a set time, after we receive a collection, after an offer is declined, or if the submission is not a pin collection we can review.</p>
       <h2>Offers</h2>
       <p>We send one total offer for everything in the photos you uploaded. You can accept or decline with the link in that email. Declining is fine. No pressure. If you tell us why you declined, we use that to learn.</p>
       <h2>Getting pins to us and payment</h2>
@@ -1833,7 +1835,7 @@ app.get("/upload/:sessionId", async (c) => {
     c.env,
     "Upload photos",
     `<h1>Upload board photos</h1>
-    <p class="lede">Up to ${maxPhotos} photos. Ordinary phone photos are fine. After you submit, we run automated safety filters in the background. If a photo doesn’t pass, we’ll email you and those files are not kept.</p>
+    <p class="lede">Up to ${maxPhotos} photos. Ordinary phone photos are fine. Upload photos of the pins you want to sell. After you submit, we review the photos and email you an offer.</p>
     <div class="card">
       <h2>How to shoot a board</h2>
       <ul class="legal">
@@ -2273,7 +2275,7 @@ app.get("/thanks", (c) => {
     `<h1>Thank you for submitting your collection!</h1>
     <div class="card">
       <p>We’ll email you our best offer to the address you submitted within 1-2 business days.</p>
-      <p class="hint">We still run a quick automated safety check in the background. If a photo doesn’t pass, we’ll email you and those files are not kept. Use the link in the offer email to accept or decline the offer.</p>
+      <p class="hint">We review the photos you submitted and email an offer if we can price the collection. Use the link in the offer email to accept or decline the offer.</p>
     </div>`
   );
 });
@@ -3435,7 +3437,7 @@ app.get("/admin/alerts", async (c) => {
       (r) => `<li><time>${escapeHtml(r.created_at)}</time>
         ${escapeHtml(r.seller_name)} · ${escapeHtml(r.seller_email)} · PayPal ${escapeHtml(r.paypal_gs_email)}
         · ${r.attempted_photo_count} photos · codes: ${escapeHtml(r.reason_codes)}
-        <div class="hint">No image stored.</div></li>`
+        <div class="hint">${String(r.reason_codes || "").startsWith("log_only") ? "Photo stored (log-only)." : "Hard reject: image not stored."}</div></li>`
     )
     .join("");
   return html(
