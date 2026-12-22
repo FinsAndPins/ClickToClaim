@@ -204,6 +204,7 @@ Data: production D1/R2 are shared; flipping Workers does not by itself delete co
 
 - `docs/LESSONS.md` — incidents (Access CTP, SafeSearch, eBay thumbs, cutover)
 - `docs/FUTURE_DEVELOPMENT.md` — internal BoardsToPrice vs seller path
+- `docs/IMPROVEMENT_IDEAS.md` — optional intake improvements; do not implement unless Steve asks
 - `LOCKED_DECISIONS.md` — early product locks (some URLs outdated; domain is sellmycollection now)
 - `wrangler.toml` — routes, D1, R2, env flags
 - Cursor Projects `IntakeCloudPricing/` — Cloud Run detect service source

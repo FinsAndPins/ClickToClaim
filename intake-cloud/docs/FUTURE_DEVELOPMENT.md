@@ -56,6 +56,7 @@ Seller path must stay simple and trustworthy (Instagram replacement). Internal p
 
 ## Related
 
+- Improvement backlog (do not implement unless Steve asks): `IMPROVEMENT_IDEAS.md`
 - North star: `NORTH_STAR.md`
 - Advisor / ToS notes: `ADVISOR_NOTES.md`
 - Cloud pricing migration (longer arc): `CLOUD_PRICING_MIGRATION.md`
