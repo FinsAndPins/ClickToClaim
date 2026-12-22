@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   CLOUD_HEAL_SELECT_SQL,
+  readyEmailHealComplete,
   remainingEbayIsOpen,
   remainingEbayIsSettled,
   remainingFailedStaffNote,
@@ -64,5 +65,36 @@ describe("remaining eBay heal", () => {
     assert.match(note, /Cron will not restart this/);
     assert.doesNotMatch(note, /\u2014/);
     assert.doesNotMatch(note, /\u2013/);
+  });
+
+  it("keeps watching a fresh finished job until the ready email is sent", () => {
+    const now = Date.parse("2026-12-22T16:00:00.000Z");
+    assert.equal(
+      readyEmailHealComplete({
+        emailed: false,
+        handoffAt: "2026-12-22T15:30:00.000Z",
+        staffEmailConfigured: true,
+        nowMs: now,
+      }),
+      false
+    );
+    assert.equal(
+      readyEmailHealComplete({
+        emailed: true,
+        handoffAt: "2026-12-22T15:30:00.000Z",
+        staffEmailConfigured: true,
+        nowMs: now,
+      }),
+      true
+    );
+    assert.equal(
+      readyEmailHealComplete({
+        emailed: false,
+        handoffAt: "2026-12-22T08:00:00.000Z",
+        staffEmailConfigured: true,
+        nowMs: now,
+      }),
+      true
+    );
   });
 });
