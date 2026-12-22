@@ -46,6 +46,15 @@ import {
 } from "./cloud_price";
 import { buildZip, safeZipBaseName } from "./zip";
 import { downscaleJpegForCloudRun, folderNameFromSeller } from "./reencode";
+import {
+  CLOUD_HEAL_SELECT_SQL,
+  CLOUD_HEAL_SETTLED_EVENT,
+  CLOUD_REMAINING_FAILED_EVENT,
+  cloudJobPhase,
+  remainingEbayIsSettled,
+  remainingFailedStaffNote,
+  shouldAutoKickFinishRemaining,
+} from "./cloud_heal";
 
 const EMAIL_THUMB_MAX = 20;
 const EMAIL_THUMB_EDGE = 640;
@@ -2753,21 +2762,43 @@ async function recentlyLogged(
   return Number.isFinite(t) && Date.now() - t < withinMs;
 }
 
+async function eventExists(db: D1Database, collectionId: string, type: string): Promise<boolean> {
+  const row = await db
+    .prepare(`SELECT 1 AS ok FROM events WHERE collection_id = ? AND type = ? LIMIT 1`)
+    .bind(collectionId, type)
+    .first<{ ok: number }>();
+  return Boolean(row);
+}
+
+async function settleCloudHealIfDone(
+  env: Bindings,
+  collectionId: string,
+  jobId: string,
+  phase: string,
+  remainingDeferred: boolean
+): Promise<void> {
+  if (!remainingEbayIsSettled(phase, remainingDeferred)) return;
+  const overlay = await env.DB.prepare(`SELECT overlay_url FROM collections WHERE id = ?`)
+    .bind(collectionId)
+    .first<{ overlay_url: string | null }>();
+  if (!overlay?.overlay_url) return;
+  if (await eventExists(env.DB, collectionId, CLOUD_HEAL_SETTLED_EVENT)) return;
+  await logEvent(env.DB, collectionId, "system:cron", CLOUD_HEAL_SETTLED_EVENT, {
+    job_id: jobId,
+    phase,
+  });
+}
+
 /** Re-kick deferred eBay / retry Confirm when waitUntil or Cloud Run background died. */
 async function healStuckCloudJobs(env: Bindings): Promise<void> {
   if (!cloudPricingConfigured(env)) return;
-  const rows = await env.DB.prepare(
-    `SELECT id, mac_handoff_folder, mac_handoff_status, mac_handoff_at, seller_email
-     FROM collections
-     WHERE mac_handoff_status IN ('cloud_running', 'cloud_awaiting_boxes', 'cloud_confirming', 'cloud_done')
-     ORDER BY updated_at DESC
-     LIMIT 20`
-  ).all<{
+  const rows = await env.DB.prepare(CLOUD_HEAL_SELECT_SQL).all<{
     id: string;
     mac_handoff_folder: string | null;
     mac_handoff_status: string | null;
     mac_handoff_at: string | null;
     seller_email: string;
+    overlay_url: string | null;
   }>();
 
   for (const row of rows.results || []) {
@@ -2835,6 +2866,7 @@ async function healStuckCloudJobs(env: Bindings): Promise<void> {
       "done",
       "done_partial",
       "confirmed",
+      "remaining_failed",
     ]);
     if (
       row.mac_handoff_status === "cloud_confirming" &&
@@ -2923,29 +2955,53 @@ async function healStuckCloudJobs(env: Bindings): Promise<void> {
       }
     }
 
+    // Hard remaining eBay failure: stop and wait for staff. Do not auto-restart 429s.
+    if (phase === "remaining_failed") {
+      const errText = String(st.body.error || "");
+      if (!(await recentlyLogged(env.DB, row.id, CLOUD_REMAINING_FAILED_EVENT, 6 * 60 * 60 * 1000))) {
+        await env.DB.prepare(
+          `UPDATE collections SET updated_at = ?, internal_note = ? WHERE id = ?`
+        )
+          .bind(nowIso(), remainingFailedStaffNote(errText), row.id)
+          .run();
+        await logEvent(env.DB, row.id, row.seller_email || "system:cron", CLOUD_REMAINING_FAILED_EVENT, {
+          job_id: jobId,
+          error: errText.slice(0, 300) || null,
+        });
+      }
+      continue;
+    }
+
     // Deferred eBay stuck after Match opened.
-    // match_ready + remaining_deferred >90s ⇒ BackgroundTask never started (CPU throttle).
-    // finishing_remaining >8m ⇒ likely hung mid-eBay (large collections need longer).
-    // remaining_failed ⇒ explicit bg failure; re-kick soon.
-    const stuckDeferred =
-      (phase === "match_ready" && remainingDeferred && handoffAgeMs > 90_000) ||
-      (phase === "finishing_remaining" && handoffAgeMs > 480_000) ||
-      (phase === "remaining_failed" && handoffAgeMs > 30_000);
-    if (!stuckDeferred) continue;
-    if (await recentlyLogged(env.DB, row.id, "finish_remaining_kicked", 180_000)) continue;
-    const kick = await kickFinishRemaining(env, jobId);
-    await logEvent(env.DB, row.id, row.seller_email || "system:cron", "finish_remaining_kicked", {
-      job_id: jobId,
-      phase,
-      ok: kick.ok,
-      error: kick.error || null,
-    });
-    if (kick.ok) {
-      await env.DB.prepare(
-        `UPDATE collections SET updated_at = ?, internal_note = ? WHERE id = ?`
-      )
-        .bind(nowIso(), "Re-kicked remaining eBay (auto heal).", row.id)
-        .run();
+    // match_ready + remaining_deferred >90s: BackgroundTask never started (CPU throttle).
+    // finishing_remaining >8m: likely hung mid-eBay (large collections need longer).
+    if (
+      shouldAutoKickFinishRemaining({
+        phase,
+        remainingDeferred,
+        handoffAgeMs,
+      })
+    ) {
+      if (await recentlyLogged(env.DB, row.id, "finish_remaining_kicked", 180_000)) continue;
+      const kick = await kickFinishRemaining(env, jobId);
+      await logEvent(env.DB, row.id, row.seller_email || "system:cron", "finish_remaining_kicked", {
+        job_id: jobId,
+        phase,
+        ok: kick.ok,
+        error: kick.error || null,
+      });
+      if (kick.ok) {
+        await env.DB.prepare(
+          `UPDATE collections SET updated_at = ?, internal_note = ? WHERE id = ?`
+        )
+          .bind(nowIso(), "Re-kicked remaining eBay (auto heal).", row.id)
+          .run();
+      }
+      continue;
+    }
+
+    if (row.mac_handoff_status === "cloud_done") {
+      await settleCloudHealIfDone(env, row.id, jobId, phase, remainingDeferred);
     }
   }
 }
@@ -3471,6 +3527,32 @@ app.get("/admin/collections/:id", async (c) => {
   )
     .bind(row.id)
     .all<{ type: string; actor: string; payload_json: string | null; created_at: string }>();
+  let remainingFailed = false;
+  let remainingError = "";
+  const handoffRow = row as CollectionRow & {
+    mac_handoff_folder?: string | null;
+    mac_handoff_status?: string | null;
+  };
+  const collectionJobId = cloudJobIdFromFolder(handoffRow.mac_handoff_folder);
+  if (
+    collectionJobId &&
+    handoffRow.mac_handoff_status === "cloud_done" &&
+    cloudPricingConfigured(c.env)
+  ) {
+    const settled = await c.env.DB.prepare(
+      `SELECT 1 AS ok FROM events WHERE collection_id = ? AND type = ? LIMIT 1`
+    )
+      .bind(row.id, CLOUD_HEAL_SETTLED_EVENT)
+      .first<{ ok: number }>();
+    if (!settled) {
+      const st = await fetchCloudJobJson(c.env, collectionJobId, "status.json");
+      if (st.ok) {
+        const phase = cloudJobPhase(st.body);
+        remainingFailed = phase === "remaining_failed";
+        remainingError = String(st.body.error || "");
+      }
+    }
+  }
   const helpers = offerHelpers(row.harness_total_cents);
   const helperHtml = helpers
     ? `<div class="helpers">
@@ -3537,9 +3619,16 @@ app.get("/admin/collections/:id", async (c) => {
               : "Detect + price"
         }</button>
       </form>`;
+  const remainingFailedBlock = remainingFailed
+    ? `<div class="flash err">${escapeHtml(remainingFailedStaffNote(remainingError))}</div>
+       <form method="post" action="/admin/collections/${row.id}/retry-remaining-ebay" style="margin-top:8px">
+         <button type="submit">Retry remaining eBay</button>
+       </form>`
+    : "";
   const overlayBlock = ctmHref
     ? `<p><a class="btn" href="${escapeHtml(ctmHref)}" target="_blank" rel="noopener">Open CTM</a></p>
        <p class="hint">Starts on ClickToMatch. CTM / CTP Match writes Firebase; Overlay syncs those prices. Hard-refresh if badges look stale. Lexi is not texted from this lab.</p>
+       ${remainingFailedBlock}
        ${optionalBoxEdit}`
     : pricingBusy
       ? `<p class="hint"><strong>Pricing in progress</strong> (${escapeHtml(row.mac_handoff_status || "")}). Refresh in a minute for <strong>Open CTM</strong>.</p>
@@ -3988,6 +4077,53 @@ app.post("/admin/collections/:id/send-to-ctp", async (c) => {
     `/admin/collections/${row.id}?ok=${encodeURIComponent(
       "Detect + price started. This page refreshes until Open CTM appears."
     )}&pricing=1`
+  );
+});
+
+app.post("/admin/collections/:id/retry-remaining-ebay", async (c) => {
+  const staff = await requireStaff(c.env, c.req.raw);
+  if (staff instanceof Response) return staff;
+  const collectionId = c.req.param("id");
+  const row = await c.env.DB.prepare(
+    `SELECT mac_handoff_folder, mac_handoff_status FROM collections WHERE id = ?`
+  )
+    .bind(collectionId)
+    .first<{ mac_handoff_folder: string | null; mac_handoff_status: string | null }>();
+  const jobId = cloudJobIdFromFolder(row?.mac_handoff_folder);
+  if (!jobId || row?.mac_handoff_status !== "cloud_done") {
+    return c.redirect(
+      `/admin/collections/${collectionId}?err=${encodeURIComponent("No finished cloud job to retry.")}`
+    );
+  }
+  const st = await fetchCloudJobJson(c.env, jobId, "status.json");
+  const phase = st.ok ? cloudJobPhase(st.body) : "";
+  if (phase !== "remaining_failed") {
+    return c.redirect(
+      `/admin/collections/${collectionId}?err=${encodeURIComponent(
+        "Remaining eBay is not in a failed state."
+      )}`
+    );
+  }
+  const kick = await kickFinishRemaining(c.env, jobId);
+  await logEvent(c.env.DB, collectionId, staff.email, "finish_remaining_staff_retry", {
+    job_id: jobId,
+    ok: kick.ok,
+    error: kick.error || null,
+  });
+  if (!kick.ok) {
+    return c.redirect(
+      `/admin/collections/${collectionId}?err=${encodeURIComponent(
+        kick.error || "Could not retry remaining eBay."
+      )}`
+    );
+  }
+  await c.env.DB.prepare(`UPDATE collections SET updated_at = ?, internal_note = ? WHERE id = ?`)
+    .bind(nowIso(), "Staff retried remaining eBay.", collectionId)
+    .run();
+  return c.redirect(
+    `/admin/collections/${collectionId}?ok=${encodeURIComponent(
+      "Retrying remaining eBay. Refresh in a minute."
+    )}`
   );
 });
 

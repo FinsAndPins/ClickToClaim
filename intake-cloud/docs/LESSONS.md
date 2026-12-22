@@ -1,5 +1,12 @@
 # Intake lessons
 
+## 2026-12-22 Heal cron: stop polling finished cloud jobs, do not auto-restart remaining_failed
+
+- **Symptom:** Cloud Run access logs showed `GET .../file/status.json` every 2 minutes for Mike and older `cloud_done` collections, long after pricing finished.
+- **Cause:** `healStuckCloudJobs` selected the newest 20 collections still marked `cloud_done`. Finished jobs never left that set. The same heal also auto-rekicked `remaining_failed`, which can restart eBay after a 429.
+- **Rule:** Keep the `*/2` heal for in-flight jobs and unfinished remaining eBay. After overlay + remaining eBay are done, write `cloud_heal_settled` and stop polling. `cloud_queued` stays on `processQueuedCloudPricing`. On `remaining_failed`, record the note and wait for staff **Retry remaining eBay**. Do not auto-kick that phase.
+- **Where:** `intake-cloud/src/cloud_heal.ts`; `healStuckCloudJobs` and `/admin/collections/:id/retry-remaining-ebay` in `intake-cloud/src/app.ts`
+
 ## 2026-12-21 Public-launch moderation: keep log-only, update privacy copy
 
 - **Symptom:** SafeSearch looked useless after false rejects; live copy still promised auto-delete on failed photos.
@@ -134,7 +141,7 @@
 
 - **Symptom (would hit next upload):** Match opens with few pins; remaining eBay never finishes; Confirm stuck if waitUntil dies before Cloud Run; CTM stays stale after background pricing; Match heal could skip BBE.
 - **Cause:** Cloud Run request-only CPU kills `BackgroundTasks` after confirm returns. Worker had a manual `finish-remaining` but no auto kick. Confirm boards were not persisted. CTM HTML is a one-shot embed. Match heal flipped `cloud_awaiting_boxes` → done.
-- **Rule:** Deploy Cloud Run with `--no-cpu-throttling` so Confirm’s BackgroundTask keeps CPU. Cron (`*/2`) retries Confirm from R2 `confirm_pending/{id}.json` and re-kicks `finish-remaining` only when still stuck (`match_ready`+deferred >90s, or hung `finishing_remaining`). CTM soft-reloads once when phase hits `done`. Heal Match status only from `cloud_confirming` (never skip BBE).
+- **Rule:** Deploy Cloud Run with `--no-cpu-throttling` so Confirm’s BackgroundTask keeps CPU. Cron (`*/2`) retries Confirm from R2 `confirm_pending/{id}.json` and re-kicks `finish-remaining` only when still stuck (`match_ready`+deferred >90s, or hung `finishing_remaining`). Do not auto-rekick `remaining_failed`. CTM soft-reloads once when phase hits `done`. Heal Match status only from `cloud_confirming` (never skip BBE).
 - **Where:** `intake-cloud` `app.ts` / `cloud_price.ts` / `wrangler.toml`; `IntakeCloudPricing/cloud_detect/deploy.sh` (0.9.3)
 
 ## 2026-11-14 — Confirm stuck on cloud_confirming after Match is ready
