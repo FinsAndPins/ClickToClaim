@@ -32,6 +32,7 @@ Sellers upload board photos → we moderate → cloud RF-DETR + eBay prices → 
 | **Cloud Run `concurrency=1`, `max-instances=2`, `min-instances=1`** | Model is heavy; one detect job per instance. Min 1 avoids cold-start. Max 2 caps cost and eBay hammering. Extra collections **queue** in D1 (`cloud_queued`). |
 | **`NOTIFY_LEXI=0`** | Staff “CTM ready” is email to `finsandpins@gmail.com`, not iMessage, until Lexi wants texts again. |
 | **Seller path = upload → Submit → thanks → staff prices** | No seller Board Box Editor / Match. Matches non-cloud Lexi liked. |
+| **Cron heal every 2 minutes, then stop** | Worker `waitUntil` and Cloud Run background work can die. Heal restarts detect/confirm and re-kicks remaining eBay only while a job is still in flight or remaining pins are unfinished. After Open CTM exists and remaining eBay is done, the job is marked `cloud_heal_settled` and is no longer polled. `remaining_failed` (including 429) waits for staff **Retry remaining eBay**. |
 
 ---
 
