@@ -51,6 +51,7 @@ import {
   CLOUD_HEAL_SETTLED_EVENT,
   CLOUD_REMAINING_FAILED_EVENT,
   cloudJobPhase,
+  readyEmailHealComplete,
   remainingEbayIsSettled,
   remainingFailedStaffNote,
   shouldAutoKickFinishRemaining,
@@ -2778,10 +2779,22 @@ async function settleCloudHealIfDone(
   remainingDeferred: boolean
 ): Promise<void> {
   if (!remainingEbayIsSettled(phase, remainingDeferred)) return;
-  const overlay = await env.DB.prepare(`SELECT overlay_url FROM collections WHERE id = ?`)
+  const overlay = await env.DB.prepare(
+    `SELECT overlay_url, mac_handoff_at FROM collections WHERE id = ?`
+  )
     .bind(collectionId)
-    .first<{ overlay_url: string | null }>();
+    .first<{ overlay_url: string | null; mac_handoff_at: string | null }>();
   if (!overlay?.overlay_url) return;
+  const emailed = await eventExists(env.DB, collectionId, "pricing_ready_emailed");
+  if (
+    !readyEmailHealComplete({
+      emailed,
+      handoffAt: overlay.mac_handoff_at,
+      staffEmailConfigured: staffEmails(env).length > 0,
+    })
+  ) {
+    return;
+  }
   if (await eventExists(env.DB, collectionId, CLOUD_HEAL_SETTLED_EVENT)) return;
   await logEvent(env.DB, collectionId, "system:cron", CLOUD_HEAL_SETTLED_EVENT, {
     job_id: jobId,

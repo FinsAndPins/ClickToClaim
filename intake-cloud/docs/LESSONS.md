@@ -4,7 +4,7 @@
 
 - **Symptom:** Cloud Run access logs showed `GET .../file/status.json` every 2 minutes for Mike and older `cloud_done` collections, long after pricing finished.
 - **Cause:** `healStuckCloudJobs` selected the newest 20 collections still marked `cloud_done`. Finished jobs never left that set. The same heal also auto-rekicked `remaining_failed`, which can restart eBay after a 429.
-- **Rule:** Keep the `*/2` heal for in-flight jobs and unfinished remaining eBay. After overlay + remaining eBay are done, write `cloud_heal_settled` and stop polling. `cloud_queued` stays on `processQueuedCloudPricing`. On `remaining_failed`, record the note and wait for staff **Retry remaining eBay**. Do not auto-kick that phase.
+- **Rule:** Keep the `*/2` heal for in-flight jobs and unfinished remaining eBay. After overlay + remaining eBay are done and the ready email is sent or skipped as stale, write `cloud_heal_settled` and stop polling. `cloud_queued` stays on `processQueuedCloudPricing`. On `remaining_failed`, record the note and wait for staff **Retry remaining eBay**. Do not auto-kick that phase.
 - **Where:** `intake-cloud/src/cloud_heal.ts`; `healStuckCloudJobs` and `/admin/collections/:id/retry-remaining-ebay` in `intake-cloud/src/app.ts`
 
 ## 2026-12-21 Public-launch moderation: keep log-only, update privacy copy

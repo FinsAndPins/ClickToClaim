@@ -47,6 +47,20 @@ export function remainingEbayIsSettled(phase: string, remainingDeferred: boolean
   return p === "done" || p === "done_partial";
 }
 
+/** Keep watching a finished job until the ready email is sent, skipped as stale, or not configured. */
+export function readyEmailHealComplete(opts: {
+  emailed: boolean;
+  handoffAt: string | null | undefined;
+  staffEmailConfigured: boolean;
+  nowMs?: number;
+}): boolean {
+  if (opts.emailed) return true;
+  if (!opts.staffEmailConfigured) return true;
+  const stamp = Date.parse(String(opts.handoffAt || ""));
+  const now = opts.nowMs ?? Date.now();
+  return Number.isFinite(stamp) && now - stamp > 6 * 60 * 60 * 1000;
+}
+
 export function shouldAutoKickFinishRemaining(opts: {
   phase: string;
   remainingDeferred: boolean;
