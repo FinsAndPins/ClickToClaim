@@ -1,5 +1,12 @@
 # Intake lessons
 
+## 2026-12-23 CTM tab title said mac_run on cloud jobs
+
+- **Symptom:** Texted Open CTM links showed `ClickToMatch · mac_run` even though pricing ran on Cloud Run.
+- **Cause:** Cloud jobs still write the reused Mac harness into a folder named `mac_run`, and the page title used that folder name.
+- **Rule:** Rewrite only the visible title and header to `CTM · seller name`. Do not rename `mac_run` or change `RUN_NAME`, or saved Match progress breaks.
+- **Where:** `rewriteHarnessVisibleTitle` in `intake-cloud/src/harness_title.ts`; applied when the Worker serves CTM/CTP HTML
+
 ## 2026-12-22 Detect timeout left Disney Girl and April unpriced
 
 - **Symptom:** Disney Girl (121 pins) and April russman (191 pins) showed `cloud_failed` with no Open CTM. Detect later finished on Cloud Run.
