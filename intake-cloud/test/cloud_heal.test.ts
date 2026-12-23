@@ -7,14 +7,20 @@ import {
   remainingEbayIsSettled,
   remainingFailedStaffNote,
   shouldAutoKickFinishRemaining,
+  detectAlreadyFinished,
 } from "../src/cloud_heal.ts";
 
 describe("cloud heal selection", () => {
+  it("treats finished detect jobs as reusable", () => {
+    assert.equal(detectAlreadyFinished("awaiting_box_confirm"), true);
+    assert.equal(detectAlreadyFinished("detecting"), false);
+  });
   it("polls in-flight jobs and unsettled cloud_done jobs only", () => {
     assert.match(CLOUD_HEAL_SELECT_SQL, /cloud_running/);
     assert.match(CLOUD_HEAL_SELECT_SQL, /cloud_awaiting_boxes/);
     assert.match(CLOUD_HEAL_SELECT_SQL, /cloud_confirming/);
     assert.match(CLOUD_HEAL_SELECT_SQL, /cloud_done/);
+    assert.match(CLOUD_HEAL_SELECT_SQL, /cloud_failed/);
     assert.match(CLOUD_HEAL_SELECT_SQL, /cloud_heal_settled/);
     assert.doesNotMatch(CLOUD_HEAL_SELECT_SQL, /cloud_queued/);
     assert.match(CLOUD_HEAL_SELECT_SQL, /THEN 0/);

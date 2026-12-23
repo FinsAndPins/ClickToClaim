@@ -1,5 +1,12 @@
 # Intake lessons
 
+## 2026-12-22 Detect timeout left Disney Girl and April unpriced
+
+- **Symptom:** Disney Girl (121 pins) and April russman (191 pins) showed `cloud_failed` with no Open CTM. Detect later finished on Cloud Run.
+- **Cause:** Worker timed out (HTTP 524) and marked the collections failed. The detect-complete callback refused to continue because status was already `cloud_failed`. Heal cron did not watch failed jobs. Dashboard Re-detect would have found pins again.
+- **Rule:** If Cloud Run already finished detect, reuse those boxes and continue eBay. Heal `cloud_failed` jobs that still have a `cloud:` folder. Email staff when pricing fails, not only when it succeeds.
+- **Where:** `healStuckCloudJobs`, `send-to-ctp`, `notifyPricingFailedOnce` in `intake-cloud/src/app.ts`
+
 ## 2026-12-22 Heal cron: stop polling finished cloud jobs, do not auto-restart remaining_failed
 
 - **Symptom:** Cloud Run access logs showed `GET .../file/status.json` every 2 minutes for Mike and older `cloud_done` collections, long after pricing finished.

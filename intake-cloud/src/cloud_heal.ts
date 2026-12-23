@@ -15,6 +15,10 @@ SELECT id, mac_handoff_folder, mac_handoff_status, mac_handoff_at, seller_email,
 FROM collections
 WHERE mac_handoff_status IN ('cloud_running', 'cloud_awaiting_boxes', 'cloud_confirming')
    OR (
+     mac_handoff_status = 'cloud_failed'
+     AND IFNULL(mac_handoff_folder, '') LIKE 'cloud:%'
+   )
+   OR (
      mac_handoff_status = 'cloud_done'
      AND IFNULL(mac_handoff_folder, '') LIKE 'cloud:%'
      AND NOT EXISTS (
@@ -23,11 +27,28 @@ WHERE mac_handoff_status IN ('cloud_running', 'cloud_awaiting_boxes', 'cloud_con
      )
    )
 ORDER BY CASE
-  WHEN mac_handoff_status IN ('cloud_running', 'cloud_awaiting_boxes', 'cloud_confirming') THEN 0
+  WHEN mac_handoff_status IN ('cloud_running', 'cloud_awaiting_boxes', 'cloud_confirming', 'cloud_failed') THEN 0
   ELSE 1
 END, IFNULL(mac_handoff_at, updated_at) ASC
 LIMIT 20
 `;
+
+export const DETECT_DONE_PHASES = ["awaiting_box_confirm", "prefetch_ready", "prefetching"] as const;
+
+export function detectAlreadyFinished(phase: string): boolean {
+  const p = String(phase || "");
+  return (
+    p === "awaiting_box_confirm" ||
+    p === "prefetch_ready" ||
+    p === "prefetching" ||
+    p === "match_ready" ||
+    p === "finishing_remaining" ||
+    p === "done" ||
+    p === "done_partial" ||
+    p === "confirmed" ||
+    p === "remaining_failed"
+  );
+}
 
 export function cloudJobPhase(body: Record<string, unknown> | null | undefined): string {
   if (!body) return "";

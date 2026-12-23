@@ -12,6 +12,7 @@ import {
   sellerPhotosRejectedEmail,
   finishIncompleteStaffEmail,
   pricingReadyStaffEmail,
+  pricingFailedStaffEmail,
   submissionReceivedEmail,
   dropoffContactStaffEmail,
   type EmailAttachment,
@@ -51,6 +52,7 @@ import {
   CLOUD_HEAL_SETTLED_EVENT,
   CLOUD_REMAINING_FAILED_EVENT,
   cloudJobPhase,
+  detectAlreadyFinished,
   readyEmailHealComplete,
   remainingEbayIsSettled,
   remainingFailedStaffNote,
@@ -864,6 +866,86 @@ async function notifyPricingReadyOnce(env: Bindings, collectionId: string): Prom
   }
 }
 
+/** Email staff once when Detect + price fails. Idempotent via events.pricing_failed_emailed. */
+async function notifyPricingFailedOnce(
+  env: Bindings,
+  collectionId: string,
+  error: string
+): Promise<void> {
+  try {
+    const prior = await env.DB.prepare(
+      `SELECT 1 AS ok FROM events WHERE collection_id = ? AND type = 'pricing_failed_emailed' LIMIT 1`
+    )
+      .bind(collectionId)
+      .first<{ ok: number }>();
+    if (prior) return;
+
+    const row = await env.DB.prepare(
+      `SELECT id, seller_name, seller_email, photo_count, mac_handoff_at, updated_at
+       FROM collections WHERE id = ?`
+    )
+      .bind(collectionId)
+      .first<{
+        id: string;
+        seller_name: string;
+        seller_email: string;
+        photo_count: number;
+        mac_handoff_at: string | null;
+        updated_at: string;
+      }>();
+    if (!row) return;
+    const stamp = Date.parse(String(row.mac_handoff_at || row.updated_at || ""));
+    if (Number.isFinite(stamp) && Date.now() - stamp > 6 * 60 * 60 * 1000) return;
+
+    const adminLink = `${env.PUBLIC_BASE_URL.replace(/\/$/, "")}/admin/collections/${row.id}`;
+    const mail = pricingFailedStaffEmail({
+      sellerName: row.seller_name,
+      sellerEmail: row.seller_email,
+      collectionId: row.id,
+      photoCount: row.photo_count,
+      adminLink,
+      error: String(error || "unknown").slice(0, 240),
+    });
+    mail.to = staffEmails(env);
+    if (!mail.to.length) return;
+
+    const sent = await sendEmail(env, mail);
+    if (!sent.sent) {
+      console.error("pricing_failed_email_failed", collectionId, sent.error);
+      await logEvent(env.DB, collectionId, "system", "pricing_failed_email_failed", {
+        error: sent.error || "unknown",
+      });
+      return;
+    }
+    await logEvent(env.DB, collectionId, "system", "pricing_failed_emailed", {
+      to: mail.to,
+      error: String(error || "unknown").slice(0, 240),
+    });
+  } catch (e) {
+    console.error("pricing_failed_email_error", collectionId, e);
+  }
+}
+
+async function markCloudPricingFailed(
+  env: Bindings,
+  collectionId: string,
+  actor: string,
+  note: string,
+  error: string,
+  extra?: Record<string, unknown>
+): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE collections SET mac_handoff_status = 'cloud_failed', mac_handoff_at = ?, updated_at = ?, internal_note = ? WHERE id = ?`
+  )
+    .bind(nowIso(), nowIso(), note, collectionId)
+    .run();
+  await logEvent(env.DB, collectionId, actor, "cloud_price_failed", {
+    error,
+    ...(extra || {}),
+  });
+  await notifyPricingFailedOnce(env, collectionId, error || note);
+}
+
 /**
  * Cloud lab: queue GCP pricing instead of Mac CollectionsToPrice handoff.
  * Reuses mac_handoff_* columns as cloud job markers so we avoid a schema fork.
@@ -1032,7 +1114,7 @@ async function continuePricingAfterDetect(
     `UPDATE collections
      SET mac_handoff_status = 'cloud_confirming', mac_handoff_folder = ?, mac_handoff_at = ?, updated_at = ?,
          internal_note = ?
-     WHERE id = ? AND mac_handoff_status IN ('cloud_running', 'cloud_awaiting_boxes')`
+     WHERE id = ? AND mac_handoff_status IN ('cloud_running', 'cloud_awaiting_boxes', 'cloud_failed')`
   )
     .bind(
       `cloud:${jobId}`,
@@ -1062,6 +1144,7 @@ async function continuePricingAfterDetect(
       error: result.error,
       via: opts?.via || "auto",
     });
+    await notifyPricingFailedOnce(env, collectionId, result.error || "Auto-confirm failed");
     return false;
   }
   const harnessLocal = `${env.PUBLIC_BASE_URL.replace(/\/$/, "")}/admin/collections/${collectionId}/cloud-harness`;
@@ -1113,6 +1196,7 @@ async function runCloudDetectForCollection(
     )
       .bind(nowIso(), nowIso(), "Cloud pricing not configured on this Worker", collectionId)
       .run();
+    await notifyPricingFailedOnce(env, collectionId, "Cloud pricing not configured on this Worker");
     return;
   }
   const prefetchN = opts?.prefetch_n != null ? opts.prefetch_n : CLOUD_PREFETCH_N;
@@ -1139,6 +1223,7 @@ async function runCloudDetectForCollection(
     )
       .bind(nowIso(), nowIso(), `Cloud detect failed: ${(result.error || "").slice(0, 240)}`, collectionId)
       .run();
+    await notifyPricingFailedOnce(env, collectionId, result.error || "Cloud detect failed");
     return;
   }
 
@@ -1239,6 +1324,7 @@ async function runCloudPricingForCollection(env: Bindings, collectionId: string,
     )
       .bind(nowIso(), nowIso(), `Cloud pricing failed: ${(result.error || "").slice(0, 240)}`, collectionId)
       .run();
+    await notifyPricingFailedOnce(env, collectionId, result.error || "Cloud pricing failed");
     return;
   }
 
@@ -2610,6 +2696,7 @@ app.post("/api/boxes/:token/confirm", async (c) => {
         .bind(nowIso(), nowIso(), `Confirm failed: ${(result.error || "").slice(0, 240)}`, row.id)
         .run();
       await logEvent(c.env.DB, row.id, row.seller_email, "cloud_price_failed", { error: result.error, via: "seller" });
+      await notifyPricingFailedOnce(c.env, row.id, result.error || "Confirm failed");
       return;
     }
     await c.env.DB.prepare(
@@ -2838,9 +2925,11 @@ async function healStuckCloudJobs(env: Bindings): Promise<void> {
     const remainingDeferred = Boolean(st.body.remaining_deferred);
 
     // Detect finished: auto-continue eBay (BBE is optional; do not park on awaiting_boxes).
-    const detectDonePhases = new Set(["awaiting_box_confirm", "prefetch_ready"]);
+    const detectDonePhases = new Set(["awaiting_box_confirm", "prefetch_ready", "prefetching"]);
     if (
-      (row.mac_handoff_status === "cloud_running" || row.mac_handoff_status === "cloud_awaiting_boxes") &&
+      (row.mac_handoff_status === "cloud_running" ||
+        row.mac_handoff_status === "cloud_awaiting_boxes" ||
+        row.mac_handoff_status === "cloud_failed") &&
       handoffAgeMs > 20_000 &&
       detectDonePhases.has(phase)
     ) {
@@ -2981,6 +3070,7 @@ async function healStuckCloudJobs(env: Bindings): Promise<void> {
           job_id: jobId,
           error: errText.slice(0, 300) || null,
         });
+        await notifyPricingFailedOnce(env, row.id, errText || "Remaining eBay failed");
       }
       continue;
     }
@@ -4072,6 +4162,35 @@ app.post("/admin/collections/:id/send-to-ctp", async (c) => {
       `/admin/collections/${row.id}?err=${encodeURIComponent("No stored photos yet. Resume photo finish first.")}`
     );
   }
+  const existingJobId = cloudJobIdFromFolder(
+    (row as CollectionRow & { mac_handoff_folder?: string | null }).mac_handoff_folder
+  );
+  if (existingJobId) {
+    const st = await fetchCloudJobJson(c.env, existingJobId, "status.json");
+    const phase = st.ok ? cloudJobPhase(st.body) : "";
+    if (st.ok && detectAlreadyFinished(phase)) {
+      await c.env.DB.prepare(
+        `UPDATE collections
+         SET mac_handoff_status = 'cloud_awaiting_boxes', mac_handoff_at = ?, updated_at = ?,
+             internal_note = ?
+         WHERE id = ?`
+      )
+        .bind(nowIso(), nowIso(), "Reusing existing pin boxes. Continuing eBay…", row.id)
+        .run();
+      try {
+        c.executionCtx.waitUntil(
+          continuePricingAfterDetect(c.env, row.id, existingJobId, staff.email, { via: "staff_reuse_boxes" })
+        );
+      } catch {
+        await continuePricingAfterDetect(c.env, row.id, existingJobId, staff.email, { via: "staff_reuse_boxes" });
+      }
+      return c.redirect(
+        `/admin/collections/${row.id}?ok=${encodeURIComponent(
+          "Reused existing pin boxes. Pricing continues. This page refreshes until Open CTM appears."
+        )}&pricing=1`
+      );
+    }
+  }
   await queueMacHandoff(c.env.DB, row, staff.email);
   // Claim immediately so the */2 cron cannot also start Detect on cloud_queued.
   await c.env.DB.prepare(
@@ -4168,6 +4287,7 @@ app.post("/admin/collections/:id/confirm-boxes-as-detected", async (c) => {
         .bind(nowIso(), nowIso(), `Confirm failed: ${(result.error || "").slice(0, 240)}`, collectionId)
         .run();
       await logEvent(c.env.DB, collectionId, staff.email, "cloud_price_failed", { error: result.error });
+      await notifyPricingFailedOnce(c.env, collectionId, result.error || "Confirm failed");
       return;
     }
     const harnessLocal = `${c.env.PUBLIC_BASE_URL.replace(/\/$/, "")}/admin/collections/${collectionId}/cloud-harness`;
@@ -4229,7 +4349,8 @@ app.post("/internal/cloud-run/detect-complete", async (c) => {
     )
       .bind(nowIso(), nowIso(), `Cloud detect failed: ${(body.error || "unknown").slice(0, 240)}`, collectionId)
       .run();
-    await logEvent(c.env.DB, collectionId, "cloud-run", "cloud_price_failed", { error: body.error });
+      await logEvent(c.env.DB, collectionId, "cloud-run", "cloud_price_failed", { error: body.error });
+    await notifyPricingFailedOnce(c.env, collectionId, body.error || "Cloud detect failed");
     return c.json({ ok: true, recorded: "failed" });
   }
 
@@ -4283,7 +4404,7 @@ app.post("/internal/cloud-run/detect-complete", async (c) => {
     // Ensure claimable status if callback raced ahead of sync detect.
     await c.env.DB.prepare(
       `UPDATE collections SET mac_handoff_status = CASE
-         WHEN mac_handoff_status IN ('cloud_done', 'cloud_confirming', 'cloud_failed') THEN mac_handoff_status
+         WHEN mac_handoff_status IN ('cloud_done', 'cloud_confirming') THEN mac_handoff_status
          ELSE 'cloud_running'
        END, updated_at = ? WHERE id = ?`
     )
@@ -4428,6 +4549,7 @@ app.post("/api/cloud/collections/:id/confirm-boxes", async (c) => {
       .bind(nowIso(), nowIso(), `Confirm failed: ${(result.error || "").slice(0, 240)}`, collectionId)
       .run();
     await logEvent(c.env.DB, collectionId, staff.email, "cloud_price_failed", { error: result.error });
+    await notifyPricingFailedOnce(c.env, collectionId, result.error || "Confirm failed");
     return c.json({ ok: false, error: result.error || "Confirm failed" }, 500);
   }
 

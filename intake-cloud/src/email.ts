@@ -266,6 +266,35 @@ export function finishIncompleteStaffEmail(opts: {
   };
 }
 
+/** Staff: Detect+price failed. */
+export function pricingFailedStaffEmail(opts: {
+  sellerName: string;
+  sellerEmail: string;
+  collectionId: string;
+  photoCount: number;
+  adminLink: string;
+  error: string;
+}): OutboundEmail {
+  return {
+    to: [],
+    subject: `Pricing failed: ${opts.sellerName}`,
+    text: [
+      "A collection did not finish Detect + price.",
+      "",
+      `Name: ${opts.sellerName}`,
+      `Email: ${opts.sellerEmail}`,
+      `Photos: ${opts.photoCount}`,
+      `Collection: ${opts.collectionId}`,
+      `Error: ${opts.error}`,
+      "",
+      "Admin card:",
+      opts.adminLink,
+      "",
+      "Please don't reply to this email. Use the link above.",
+    ].join("\n"),
+  };
+}
+
 /** Staff: Detect+price finished; Open CTM is ready (replaces Mac iMessage for cloud). */
 export function pricingReadyStaffEmail(opts: {
   sellerName: string;
