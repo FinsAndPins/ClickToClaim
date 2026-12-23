@@ -15,6 +15,7 @@ Do not implement from this file on your own. If Steve asks for one item, do that
 | Idea | Status |
 |---|---|
 | Heal cron: stop polling finished jobs; do not auto-restart `remaining_failed` | Live on `sellmycollection.finsandpins.shop` as of 2026-12-22. Finished collections settle after Open CTM, remaining eBay, and the ready email. |
+| Reuse existing boxes after a Detect timeout; heal failed jobs; email staff on pricing failure | Code written 2026-12-22. Live Worker deploy still needs SHIP TO PRODUCTION. |
 
 ---
 
