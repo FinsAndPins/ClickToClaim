@@ -6,6 +6,7 @@
 
 import type { Bindings } from "./types";
 import { jpegNameFromOriginal, looksHeic, reencodeToJpeg, type ReencodeResult } from "./reencode";
+import { rewriteHarnessVisibleTitle } from "./harness_title";
 
 export type CloudPriceResult = {
   ok: boolean;
@@ -361,6 +362,19 @@ export function injectCtmThumbQueueFilter(html: string): string {
  * Do not use `/api/cloud/jobs/...` as the browser base: Access often does not cover that
  * path, so "Continue to ClickToPrice" returns plain "Staff only..." (2026-12-06).
  */
+async function sellerNameForCloudJob(env: Bindings, jobId: string): Promise<string> {
+  try {
+    const row = await env.DB.prepare(
+      `SELECT seller_name FROM collections WHERE mac_handoff_folder = ? LIMIT 1`
+    )
+      .bind(`cloud:${jobId}`)
+      .first<{ seller_name: string | null }>();
+    return String(row?.seller_name || "").trim();
+  } catch {
+    return "";
+  }
+}
+
 export function rewriteCloudHarnessHtml(html: string, jobId: string): string {
   const fileBase = `/admin/cloud-jobs/${encodeURIComponent(jobId)}/file/`;
   const uiBase = `${fileBase}testing_ui_visual_baseline/`;
@@ -409,7 +423,13 @@ export async function fetchCloudHarnessHtml(env: Bindings, jobId: string): Promi
       headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
     });
   }
-  return new Response(rewriteCloudHarnessHtml(html, jobId), {
+  const sellerName = await sellerNameForCloudJob(env, jobId);
+  const rewritten = rewriteHarnessVisibleTitle(
+    rewriteCloudHarnessHtml(html, jobId),
+    "index.html",
+    sellerName
+  );
+  return new Response(rewritten, {
     status: 200,
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
   });
@@ -427,7 +447,12 @@ export async function fetchCloudJobFile(env: Bindings, jobId: string, filePath: 
   );
   const lower = filePath.toLowerCase();
   if (res.ok && (lower.endsWith(".html") || lower.endsWith(".htm"))) {
-    const rewritten = rewriteCloudHarnessHtml(await res.text(), jobId);
+    const sellerName = await sellerNameForCloudJob(env, jobId);
+    const rewritten = rewriteHarnessVisibleTitle(
+      rewriteCloudHarnessHtml(await res.text(), jobId),
+      filePath,
+      sellerName
+    );
     return new Response(rewritten, {
       status: 200,
       headers: {
